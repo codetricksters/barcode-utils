@@ -1,0 +1,24 @@
+# Fonte: seed manual com os bancos de maior volume. Colunas: compe, ispb, nome.
+# Gerado em: 2026-12-11. Substitua pela lista completa de participantes do BCB:
+#   uv run python tools/gerar_banks_csv.py --fonte <arquivo-ou-url>
+compe,ispb,nome
+001,,Banco do Brasil S.A.
+003,,Banco da Amazônia S.A.
+004,,Banco do Nordeste do Brasil S.A.
+021,,Banestes S.A. Banco do Estado do Espírito Santo
+033,,Banco Santander (Brasil) S.A.
+041,,Banco do Estado do Rio Grande do Sul S.A.
+070,,BRB - Banco de Brasília S.A.
+077,,Banco Inter S.A.
+104,,Caixa Econômica Federal
+212,,Banco Original S.A.
+237,,Banco Bradesco S.A.
+260,,Nu Pagamentos S.A.
+336,,Banco C6 S.A.
+341,,Itaú Unibanco S.A.
+389,,Banco Mercantil do Brasil S.A.
+422,,Banco Safra S.A.
+623,,Banco Pan S.A.
+655,,Banco Votorantim S.A.
+748,,Banco Cooperativo Sicredi S.A.
+756,,Banco Cooperativo do Brasil S.A. - Bancoob

@@ -6,7 +6,7 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 
 `barcode-utils` detecta, valida e extrai dados de boleto (bancário e convênio), PIX (BR Code) e NF-e/NFC-e/NF3e/CT-e em imagem ou PDF. Entrega: biblioteca Python, CLI `bd`, API FastAPI, UI web (Jinja + HTMX), imagem Docker no ECR rodando em ECS Fargate atrás de um ALB.
 
-**Estado atual: fase 0 (scaffold).** O pacote tem a estrutura de módulos e a CLI mínima (`bd --version`); a lógica de domínio chega por fase. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
+**Estado atual: fase 1 (parsers puros, sem imagem).** Implementados: modelos, `parse`, `validate_text`, `register_parser`, parsers de boleto bancário/convênio, PIX e DF-e, `bd validate` e `bd generate`. Detecção em imagem e PDF chega nas fases 2 e 3. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
 
 **Stack:** Python 3.12, uv, Pydantic v2, zxing-cpp, Pillow, NumPy, Typer; extras opcionais por área (`pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr`). Ferramentas: ruff, `mypy --strict`, pytest, hypothesis, pytest-benchmark. CI no GitHub Actions.
 
@@ -14,9 +14,11 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 
 ```
 src/barcode_utils/
-  __init__.py  models.py  errors.py  config.py  pipeline.py  correlate.py
-  sources/  decoders/  parsers/  actions/  render/
+  __init__.py (API pública)  api.py (parse, validate_text)  models.py  errors.py  clock.py
+  config.py  generate.py (bd generate)  pipeline.py  correlate.py
+  parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/  decoders/  actions/  render/
   adapters/ (cli.py; api/ e ui/ nas fases 4 e 6)
+tools/        gerar_banks_csv.py (manual, spec 02 B-5)
 tests/        specs/        .github/workflows/ci.yml
 ```
 
@@ -36,6 +38,8 @@ Núcleo puro (lib) + adaptadores (CLI, API, UI). A lib **nunca lê variáveis de
 ```bash
 uv sync --all-extras                       # instala (dev + extras)
 uv run bd --version                        # roda a CLI
+uv run bd validate "<linha ou copia-e-cola>"  # saída 0 válido, 1 nada válido, 3 erro de entrada
+uv run bd generate boleto|pix|chave --seed 1  # códigos sintéticos válidos
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src                            # strict
 uv run pytest                              # com cobertura

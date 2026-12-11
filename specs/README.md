@@ -126,3 +126,14 @@ Escolhas de detalhe tomadas para eliminar pendências; altere se discordar:
 - SQS: `maxReceiveCount=5`, retenção de 4 dias na fila e 14 dias na DLQ (spec 09, seção 2).
 - Mock de S3 nos testes: `moto` (spec 08).
 - `annotate=s3` e `s3_uri` respondem 400 até a fase 7 (spec 05, S-1).
+
+## Decisões de implementação da fase 1
+
+Escolhas de detalhe tomadas na implementação; altere se discordar:
+
+- `Source.TEXT = "TEXT"` (aditivo em `v1`): origem das detecções de `parse` e `validate_text`, que não vêm de imagem nem de PDF.
+- Campo 01 do BR Code é opcional: ausente equivale a estático (o exemplo do manual do BCB não o traz); presente, deve ser 11 ou 12.
+- `register_parser`: menor `priority` roda primeiro; os embutidos usam 10 (PIX), 20 (QR DF-e), 30 (convênio), 40 (bancário) e 50 (chave).
+- `validate_text` devolve só as detecções válidas de cada trecho; se nenhuma for válida, a melhor inválida. Texto sem trecho reconhecido devolve `[]`.
+- `bd validate`: saída 0 se alguma detecção for válida, 1 caso contrário.
+- `banks.csv` é um seed manual com 20 bancos, sem ISPB. Pendente: regenerar com `tools/gerar_banks_csv.py --fonte <arquivo do BCB>`.
