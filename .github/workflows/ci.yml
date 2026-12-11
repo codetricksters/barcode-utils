@@ -29,3 +29,36 @@ jobs:
         run: uv run mypy src
       - name: Pytest
         run: uv run pytest
+      - name: Recall em imagens sintéticas (meta >= 90%)
+        run: uv run bd bench --sinteticos 48 --seed 1 --min-recall 0.9
+
+  golden:
+    # Só onde há acesso ao bucket: push em main e PRs do próprio repositório (não forks).
+    if: >-
+      vars.AWS_GOLDEN_ROLE_ARN != '' && (github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    needs: qualidade
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_GOLDEN_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Baixar golden set
+        run: aws s3 sync "s3://${{ vars.AWS_GOLDEN_BUCKET }}/golden/" golden-data --no-progress
+      - name: Gate de recall do golden set
+        run: |
+          if ! ls golden-data/*.expected.json >/dev/null 2>&1; then
+            echo "::notice::Golden set ainda vazio no bucket; gate ignorado."
+            exit 0
+          fi
+          uv sync --frozen --all-extras
+          uv run bd bench --dir golden-data --manifest tests/golden/manifest.json --min-recall 0.9

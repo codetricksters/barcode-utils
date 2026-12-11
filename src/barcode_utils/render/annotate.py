@@ -1,0 +1,85 @@
+"""Anotação de imagem com as detecções de uma página (spec 03, I-9), só com Pillow."""
+
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from barcode_utils.config import DetectOptions
+from barcode_utils.errors import InputError
+from barcode_utils.models import Detection, DetectionResult
+from barcode_utils.sources.image import abrir
+from barcode_utils.sources.sniff import exigir_tipo
+
+MARGEM_CAIXA = 9
+ESPESSURA_CAIXA = 2
+ESPESSURA_POLIGONO = 1
+AMPLIACAO_POLIGONO = 1.02
+DESLOCAMENTO_ROTULO = 3 * MARGEM_CAIXA
+TAMANHO_FONTE = 12
+
+_VALIDO = {"caixa": (0, 0, 255), "poligono": (0, 200, 0), "rotulo": (180, 0, 0)}
+_SUSPEITO = {"caixa": (255, 140, 0), "poligono": (255, 140, 0), "rotulo": (255, 140, 0)}
+
+
+def _centroide(pontos: list[tuple[int, int]]) -> tuple[float, float]:
+    """Centroide do polígono (fórmula de área); cai na média dos vértices se a área é nula."""
+    area2 = 0.0
+    cx = cy = 0.0
+    for i, (x0, y0) in enumerate(pontos):
+        x1, y1 = pontos[(i + 1) % len(pontos)]
+        cruz = x0 * y1 - x1 * y0
+        area2 += cruz
+        cx += (x0 + x1) * cruz
+        cy += (y0 + y1) * cruz
+    if area2 == 0:
+        return (sum(p[0] for p in pontos) / len(pontos), sum(p[1] for p in pontos) / len(pontos))
+    return cx / (3 * area2), cy / (3 * area2)
+
+
+def _ampliar(pontos: list[tuple[int, int]], fator: float) -> list[tuple[float, float]]:
+    cx, cy = _centroide(pontos)
+    return [((x - cx) * fator + cx, (y - cy) * fator + cy) for x, y in pontos]
+
+
+def _desenhar(
+    draw: ImageDraw.ImageDraw, d: Detection, fonte: ImageFont.FreeTypeFont | ImageFont.ImageFont
+) -> None:
+    pontos = d.location.polygon
+    if not pontos:
+        return  # hits da camada de texto não têm polígono (fase 3 usa o bbox dos caracteres)
+    cores = _VALIDO if d.valid else _SUSPEITO
+    xs = [p[0] for p in pontos]
+    ys = [p[1] for p in pontos]
+    esquerda, topo = min(xs) - MARGEM_CAIXA, min(ys) - MARGEM_CAIXA
+    direita, base = max(xs) + MARGEM_CAIXA, max(ys) + MARGEM_CAIXA
+    draw.rectangle((esquerda, topo, direita, base), outline=cores["caixa"], width=ESPESSURA_CAIXA)
+    ampliado = _ampliar(pontos, AMPLIACAO_POLIGONO)
+    draw.line([*ampliado, ampliado[0]], fill=cores["poligono"], width=ESPESSURA_POLIGONO)
+    draw.text((esquerda, base + DESLOCAMENTO_ROTULO), d.raw, fill=cores["rotulo"], font=fonte)
+
+
+def annotate(
+    image_or_path: Image.Image | str | Path,
+    result: DetectionResult,
+    page: int = 0,
+) -> Image.Image:
+    """Devolve uma cópia RGB da página com caixa, polígono e rótulo de cada detecção.
+
+    O chamador decide se grava em disco e se expõe a imagem: o rótulo contém o código lido.
+    """
+    if isinstance(image_or_path, Image.Image):
+        base = image_or_path.convert("RGB")
+    else:
+        caminho = Path(image_or_path)
+        try:
+            data = caminho.read_bytes()
+        except OSError as e:
+            raise InputError(f"Não foi possível ler {caminho}: {e}") from e
+        fonte_img = abrir(data, exigir_tipo(data), max_pixels=DetectOptions().max_pixels)
+        base = fonte_img.pagina(page).convert("RGB")
+    draw = ImageDraw.Draw(base)
+    fonte = ImageFont.load_default(size=TAMANHO_FONTE)
+    for d in result.detections:
+        if d.location.page == page:
+            _desenhar(draw, d, fonte)
+    return base
