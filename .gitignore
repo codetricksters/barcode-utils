@@ -1,0 +1,35 @@
+# Ambiente e caches
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.coverage
+htmlcov/
+dist/
+*.egg-info/
+.ipynb_checkpoints/
+
+# Dados locais: podem conter dados reais de notas, boletos, PIX e DF-e (LGPD)
+*.log
+*.jpg
+*.jpeg
+*.png
+*.webp
+*.tif
+*.tiff
+*.heic
+*.pdf
+*.Identifier
+*.tfstate
+*.tfstate.*
+.terraform/
+.env
+.env.*
+
+# Golden set: imagens e JSONs esperados ficam no S3 privado; só o manifesto com sha256 é versionado
+tests/golden/*
+!tests/golden/manifest.json
+!tests/golden/README.md
