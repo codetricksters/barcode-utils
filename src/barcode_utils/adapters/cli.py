@@ -1,4 +1,4 @@
-"""CLI `bd`: validate e generate. Saída: 0 encontrado, 1 nada, 2 uso, 3 erro de entrada."""
+"""CLI `bd`: validate, generate, detect e bench. Saída: 0 encontrado, 1 nada, 2 uso, 3 erro."""
 
 import json
 import sys
@@ -12,8 +12,11 @@ from typing import Annotated, Any, Literal
 import typer
 
 from barcode_utils import __version__
+from barcode_utils import bench as bench_mod
 from barcode_utils.api import validate_text
 from barcode_utils.clock import SystemClock
+from barcode_utils.config import DetectOptions
+from barcode_utils.detect import detect
 from barcode_utils.errors import BarcodeUtilsError, InputError
 from barcode_utils.generate import (
     gerar_boleto_bancario,
@@ -22,9 +25,11 @@ from barcode_utils.generate import (
     gerar_pix,
     salvar_imagem,
 )
-from barcode_utils.models import Detection
+from barcode_utils.models import Detection, DetectionResult, Kind
 from barcode_utils.parsers.boleto.arrecadacao import formatar_linha as formatar_linha_arrec
 from barcode_utils.parsers.boleto.bancario import formatar_linha as formatar_linha_banc
+from barcode_utils.render.annotate import annotate
+from barcode_utils.synthetic import gerar_conjunto
 
 app = typer.Typer(help="barcode-utils: boleto, PIX e DF-e em imagem ou PDF.", no_args_is_help=True)
 generate_app = typer.Typer(help="Gera códigos válidos para teste.", no_args_is_help=True)
@@ -199,3 +204,90 @@ def generate_chave(
     typer.echo(chave)
     if imagem is not None:
         salvar_imagem(chave, "code128", imagem)
+
+
+def _anotar(arquivo: Path, resultado: DetectionResult, destino: Path) -> None:
+    destino.mkdir(parents=True, exist_ok=True)
+    sha8 = resultado.file_sha256[:8]
+    paginas = sorted({d.location.page for d in resultado.detections})
+    for pagina in paginas:
+        sufixo = "" if pagina == 0 else f"_p{pagina + 1}"
+        saida = destino / f"{arquivo.stem}_{sha8}{sufixo}.png"
+        annotate(arquivo, resultado, page=pagina).save(saida)
+
+
+@app.command("detect")
+@_tratar_erros
+def detect_cmd(
+    arquivos: Annotated[list[Path], typer.Argument(help="Imagens a processar.")],
+    kinds: Annotated[
+        list[Kind] | None, typer.Option("--kinds", help="Tipos esperados (repita a opção).")
+    ] = None,
+    formato: Annotated[Literal["table", "json", "jsonl"], typer.Option("--format")] = "table",
+    annotate_to: Annotated[
+        Path | None, typer.Option("--annotate-to", "--annotate", help="Pasta dos PNGs anotados.")
+    ] = None,
+    stop_when: Annotated[
+        Literal["first_valid", "all_kinds_found", "exhaustive"], typer.Option("--stop-when")
+    ] = "all_kinds_found",
+    deadline_ms: Annotated[int, typer.Option("--deadline-ms", min=1)] = 10_000,
+    max_pixels: Annotated[int, typer.Option("--max-pixels", min=1)] = 40_000_000,
+) -> None:
+    """Detecta e valida códigos em imagens. Saída 0 se houver detecção válida, 1 se não."""
+    opcoes = DetectOptions(
+        kinds=set(kinds) if kinds else None,
+        stop_when=stop_when,
+        deadline_s=deadline_ms / 1000,
+        max_pixels=max_pixels,
+    )
+    algum_valido = False
+    resultados: list[tuple[Path, DetectionResult]] = []
+    for arquivo in arquivos:
+        resultado = detect(arquivo, opcoes)
+        resultados.append((arquivo, resultado))
+        algum_valido = algum_valido or any(d.valid for d in resultado.detections)
+        if annotate_to is not None:
+            _anotar(arquivo, resultado, annotate_to)
+    if formato == "json":
+        typer.echo(
+            json.dumps(
+                [{"arquivo": str(a), **json.loads(r.model_dump_json())} for a, r in resultados],
+                indent=2,
+            )
+        )
+    elif formato == "jsonl":
+        for a, r in resultados:
+            typer.echo(json.dumps({"arquivo": str(a), **json.loads(r.model_dump_json())}))
+    else:
+        for a, r in resultados:
+            for d in r.detections:
+                tipo, estado, extra = _resumo(d)
+                typer.echo(f"{a}\tp{d.location.page + 1}\t{tipo}\t{estado}\t{extra}")
+            for w in r.warnings:
+                typer.echo(f"{a}\taviso\t{w.code}", err=True)
+    if not algum_valido:
+        raise typer.Exit(EXIT_NADA)
+
+
+@app.command("bench")
+@_tratar_erros
+def bench_cmd(
+    pasta: Annotated[Path | None, typer.Option("--dir", help="Golden set local.")] = None,
+    manifesto: Annotated[Path | None, typer.Option(help="Manifesto com sha256.")] = None,
+    sinteticos: Annotated[int, typer.Option(help="Quantidade de imagens sintéticas.")] = 0,
+    seed: Annotated[int, typer.Option()] = 0,
+    min_recall: Annotated[float, typer.Option(min=0.0, max=1.0)] = 0.9,
+) -> None:
+    """Mede recall por documento e tempo por etapa. Falha (saída 1) se recall < `--min-recall`."""
+    amostras = []
+    if pasta is not None:
+        amostras += bench_mod.carregar_diretorio(pasta, manifesto)
+    if sinteticos:
+        amostras += gerar_conjunto(sinteticos, seed)
+    if not amostras:
+        raise InputError("Nada a medir: use --dir e/ou --sinteticos N")
+    relatorio = bench_mod.executar(amostras)
+    typer.echo(json.dumps(relatorio.resumo(), indent=2, ensure_ascii=False))
+    if relatorio.recall < min_recall:
+        typer.echo(f"recall {relatorio.recall:.1%} abaixo da meta {min_recall:.0%}", err=True)
+        raise typer.Exit(EXIT_NADA)

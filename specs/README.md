@@ -137,3 +137,16 @@ Escolhas de detalhe tomadas na implementação; altere se discordar:
 - `validate_text` devolve só as detecções válidas de cada trecho; se nenhuma for válida, a melhor inválida. Texto sem trecho reconhecido devolve `[]`.
 - `bd validate`: saída 0 se alguma detecção for válida, 1 caso contrário.
 - `banks.csv` é um seed manual com 20 bancos, sem ISPB. Pendente: regenerar com `tools/gerar_banks_csv.py --fonte <arquivo do BCB>`.
+
+## Decisões de implementação da fase 2
+
+Escolhas de detalhe tomadas na implementação; altere se discordar:
+
+- Etapa 1 da cascata usa o binarizer `GlobalHistogram` e a etapa 2 usa `LocalAverage` (a spec pede `LocalAverage` só no escalonamento). Ordem do escalonamento: `LocalAverage` na página, ROI inferior, ROI superior, `cleanup_barcode`, upscale 2x.
+- `kinds=None` significa "qualquer tipo válido satisfaz": a página só escala se ainda não houve nenhum hit válido. Para exigir boleto e PIX na mesma imagem, informe `kinds`.
+- Com `kinds` informado e `all_kinds_found`, a página escala enquanto faltar algum tipo pedido; com `exhaustive`, só escalam páginas sem hit válido.
+- `max_pages` trunca com warning `max_pages_excedido` (não levanta `LimitExceeded`); `max_pixels` e bomba de descompressão levantam `LimitExceeded`.
+- O `Content-Type` declarado nunca prevalece sobre os magic bytes; divergência gera warning `media_type_divergente`.
+- Sem o extra `[cv]`, a etapa `cleanup_barcode` é pulada com warning `cleanup_indisponivel`.
+- `bd bench` usa como `kinds` os tipos do gabarito de cada documento; gabaritos ficam em `<imagem>.expected.json` e o manifesto traz `sha256` da imagem e do gabarito.
+- O job `golden` do CI ignora o gate (com aviso) enquanto o bucket não tiver amostras.
