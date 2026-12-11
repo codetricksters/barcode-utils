@@ -13,6 +13,7 @@ detection = parse("<44 dígitos>", Symbology.ITF)
 detections = validate_text("Pix copia e cola: 00020126...")
 
 from barcode_utils import detect, DetectOptions, Kind
+
 result = detect("nota.jpg", DetectOptions(kinds={Kind.BOLETO_BANCARIO, Kind.PIX}))
 ```
 
