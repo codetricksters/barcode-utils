@@ -11,7 +11,10 @@ from barcode_utils.adapters.cli import app
 MODULOS = [
     "barcode_utils.models",
     "barcode_utils.errors",
+    "barcode_utils.clock",
     "barcode_utils.config",
+    "barcode_utils.api",
+    "barcode_utils.generate",
     "barcode_utils.pipeline",
     "barcode_utils.correlate",
     "barcode_utils.sources",
@@ -30,7 +33,7 @@ def test_modulo_importa(modulo: str) -> None:
 
 
 def test_versao_exportada() -> None:
-    assert barcode_utils.__all__ == ["__version__"]
+    assert "__version__" in barcode_utils.__all__
     assert barcode_utils.__version__ == "0.1.0"
 
 
