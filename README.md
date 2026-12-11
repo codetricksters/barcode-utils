@@ -2,7 +2,7 @@
 
 Detecta, valida e extrai dados de **boleto** (bancário e convênio), **PIX** (BR Code) e **NF-e/NFC-e/NF3e/CT-e** em imagem ou PDF. Oferece uma biblioteca Python, a CLI `bd`, uma API HTTP e uma UI web.
 
-> Estado: **fase 1** (parsers). Valida texto colado e códigos já extraídos; detecção em imagem e PDF vem nas próximas fases. Roadmap em [specs/README.md](specs/README.md).
+> Estado: **fase 2** (imagem). Valida texto colado e detecta boleto, PIX e DF-e em imagens; PDF vem na fase 3. Roadmap em [specs/README.md](specs/README.md).
 
 ## Uso rápido
 
@@ -11,11 +11,16 @@ from barcode_utils import parse, validate_text, Symbology
 
 detection = parse("<44 dígitos>", Symbology.ITF)
 detections = validate_text("Pix copia e cola: 00020126...")
+
+from barcode_utils import detect, DetectOptions, Kind
+
+result = detect("nota.jpg", DetectOptions(kinds={Kind.BOLETO_BANCARIO, Kind.PIX}))
 ```
 
 ```bash
 uv run bd validate "00190.00009 ..."          # linha digitável, copia-e-cola PIX, URL de QR ou chave
 uv run bd generate boleto --seed 1             # códigos sintéticos válidos para teste
+uv run bd detect nota.jpg --annotate-to out/   # imagem anotada em out/<nome>_<sha8>.png
 ```
 
 ## Instalação

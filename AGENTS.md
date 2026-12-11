@@ -6,7 +6,7 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 
 `barcode-utils` detecta, valida e extrai dados de boleto (bancário e convênio), PIX (BR Code) e NF-e/NFC-e/NF3e/CT-e em imagem ou PDF. Entrega: biblioteca Python, CLI `bd`, API FastAPI, UI web (Jinja + HTMX), imagem Docker no ECR rodando em ECS Fargate atrás de um ALB.
 
-**Estado atual: fase 1 (parsers puros, sem imagem).** Implementados: modelos, `parse`, `validate_text`, `register_parser`, parsers de boleto bancário/convênio, PIX e DF-e, `bd validate` e `bd generate`. Detecção em imagem e PDF chega nas fases 2 e 3. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
+**Estado atual: fase 2 (detecção em imagem).** Implementados: parsers (fase 1), `detect`, `detect_bytes`, `annotate`, cascata zxing-cpp com deadline, `bd detect`, `bd bench` e imagens sintéticas. PDF chega na fase 3; API e UI nas fases 4 e 6. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
 
 **Stack:** Python 3.12, uv, Pydantic v2, zxing-cpp, Pillow, NumPy, Typer; extras opcionais por área (`pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr`). Ferramentas: ruff, `mypy --strict`, pytest, hypothesis, pytest-benchmark. CI no GitHub Actions.
 
@@ -15,10 +15,12 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 ```
 src/barcode_utils/
   __init__.py (API pública)  api.py (parse, validate_text)  models.py  errors.py  clock.py
-  config.py  generate.py (bd generate)  pipeline.py  correlate.py
-  parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/  decoders/  actions/  render/
+  config.py  generate.py  synthetic.py  bench.py  detect.py  pipeline.py  correlate.py
+  parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/ (sniff, image)
+  decoders/ (zxing, preprocess)  render/ (annotate)  actions/
   adapters/ (cli.py; api/ e ui/ nas fases 4 e 6)
-tools/        gerar_banks_csv.py (manual, spec 02 B-5)
+tools/        gerar_banks_csv.py, gerar_manifesto.py (manuais)
+tests/golden/ só README e manifest.json (imagens e gabaritos ficam no S3 privado)
 tests/        specs/        .github/workflows/ci.yml
 ```
 
@@ -40,6 +42,8 @@ uv sync --all-extras                       # instala (dev + extras)
 uv run bd --version                        # roda a CLI
 uv run bd validate "<linha ou copia-e-cola>"  # saída 0 válido, 1 nada válido, 3 erro de entrada
 uv run bd generate boleto|pix|chave --seed 1  # códigos sintéticos válidos
+uv run bd detect img.jpg --annotate-to out/    # saída 0 se houver detecção válida, 1 não, 3 erro
+uv run bd bench --sinteticos 48                # recall por documento; falha se < 90%
 uv run ruff check . && uv run ruff format --check .
 uv run mypy src                            # strict
 uv run pytest                              # com cobertura
@@ -61,6 +65,7 @@ Typecheck e testes não têm "build" separado; o empacotamento usa `uv_build` (`
 
 - **Licenças:** só dependências permissivas. Proibidos PyMuPDF, Ghostscript, pyzbar/libzbar. Exceção única: `pillow-heif` no extra `[heic]` (RNF-4).
 - **LGPD/segredos:** nunca commite imagens reais, JSONs de leitura, `.env`, estados do Terraform ou credenciais. Logs sem códigos, chaves PIX, CPF ou CNPJ em claro. O golden set vive no S3 privado; no git, só o manifesto com sha256.
+- **Golden set:** nunca leia, abra nem copie imagens do golden set para o repositório; só hashes. O CI job `golden` usa a role OIDC `AWS_GOLDEN_ROLE_ARN` (variável do GitHub, sem ID de conta no git).
 - **Imagem padrão sem `apt`:** só wheels manylinux (RNF-5).
 - Ações destrutivas ou na AWS (apply, deletes, force push) exigem confirmação explícita do mantenedor.
 - Commits em português, no estilo `tipo(escopo): resumo`.
