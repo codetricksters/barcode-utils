@@ -1,0 +1,62 @@
+# AGENTS.md
+
+Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.github/copilot-instructions.md` apontam para este arquivo.
+
+## O projeto
+
+`barcode-utils` detecta, valida e extrai dados de boleto (bancário e convênio), PIX (BR Code) e NF-e/NFC-e/NF3e/CT-e em imagem ou PDF. Entrega: biblioteca Python, CLI `bd`, API FastAPI, UI web (Jinja + HTMX), imagem Docker no ECR rodando em ECS Fargate atrás de um ALB.
+
+**Estado atual: fase 0 (scaffold).** O pacote tem a estrutura de módulos e a CLI mínima (`bd --version`); a lógica de domínio chega por fase. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
+
+**Stack:** Python 3.12, uv, Pydantic v2, zxing-cpp, Pillow, NumPy, Typer; extras opcionais por área (`pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr`). Ferramentas: ruff, `mypy --strict`, pytest, hypothesis, pytest-benchmark. CI no GitHub Actions.
+
+## Layout
+
+```
+src/barcode_utils/
+  __init__.py  models.py  errors.py  config.py  pipeline.py  correlate.py
+  sources/  decoders/  parsers/  actions/  render/
+  adapters/ (cli.py; api/ e ui/ nas fases 4 e 6)
+tests/        specs/        .github/workflows/ci.yml
+```
+
+Núcleo puro (lib) + adaptadores (CLI, API, UI). A lib **nunca lê variáveis de ambiente**; só os adaptadores usam `Settings` com prefixo `BD_` (RNF-7).
+
+## Fluxo obrigatório (Spec-Driven)
+
+1. Antes de codificar, leia a spec da fase em `specs/` e `specs/00-transversal.md`. Trabalho novo: copie `specs/_templates/`.
+2. Em caso de ambiguidade ou conflito entre specs, **pare e pergunte**. Decisões novas vão para `specs/README.md`, não ficam só no código.
+3. Uma task por vez, na ordem. Marque `[x]` só depois de rodar a verificação e ela passar.
+4. Mudou comportamento documentado? Atualize a spec no mesmo PR.
+5. Não amplie o escopo. Sugestões extras: proponha antes de executar.
+6. Fase concluída = critérios de aceite da spec atendidos e CI verde.
+
+## Comandos
+
+```bash
+uv sync --all-extras                       # instala (dev + extras)
+uv run bd --version                        # roda a CLI
+uv run ruff check . && uv run ruff format --check .
+uv run mypy src                            # strict
+uv run pytest                              # com cobertura
+uv lock --check                            # lock em dia
+```
+
+Typecheck e testes não têm "build" separado; o empacotamento usa `uv_build` (`uv build`).
+
+## Padrões
+
+- Identificadores de código, campos e endpoints em **português**, como nas specs (`codigo_barras`, `linha_digitavel`, `vencimento`).
+- Tipagem completa (`mypy --strict` em `src/`). Modelos públicos em Pydantic v2 com `frozen=True`; mudanças em `v1` só aditivas, com valor padrão.
+- Dinheiro em `Decimal`, datas em `date`; nunca `float` para valores. "Hoje" vem de um `Clock` injetável, nunca de `date.today()`.
+- Parsers **não lançam exceção** para entrada inválida: devolvem `Issue` (`error` implica `valid=False`). Ausência de detecção não é erro. Erros herdam de `BarcodeUtilsError`.
+- Todo símbolo público passa por `__all__`; o resto é interno.
+- Imagens: decodificar com Pillow e converter para `np.asarray`; nunca `cv2.imdecode` direto. Respeitar `max_pixels`, `max_pages` e `deadline_s`.
+
+## Restrições
+
+- **Licenças:** só dependências permissivas. Proibidos PyMuPDF, Ghostscript, pyzbar/libzbar. Exceção única: `pillow-heif` no extra `[heic]` (RNF-4).
+- **LGPD/segredos:** nunca commite imagens reais, JSONs de leitura, `.env`, estados do Terraform ou credenciais. Logs sem códigos, chaves PIX, CPF ou CNPJ em claro. O golden set vive no S3 privado; no git, só o manifesto com sha256.
+- **Imagem padrão sem `apt`:** só wheels manylinux (RNF-5).
+- Ações destrutivas ou na AWS (apply, deletes, force push) exigem confirmação explícita do mantenedor.
+- Commits em português, no estilo `tipo(escopo): resumo`.
