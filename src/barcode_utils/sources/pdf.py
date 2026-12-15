@@ -101,10 +101,14 @@ class FontePdf:
         """Imagens embutidas na resolução nativa, em tons de cinza; respeita `max_pixels`."""
         pagina = self._pagina(indice)
         saida: list[Image.Image] = []
+        total = 0
         for obj in pagina.get_objects(filter=[_pdfium().raw.FPDF_PAGEOBJ_IMAGE]):
             largura, altura = obj.get_px_size()
             if largura * altura > self.max_pixels:
                 raise LimitExceeded(f"Imagem embutida de {largura}x{altura} excede max_pixels")
+            total += largura * altura
+            if total > self.max_pixels:
+                raise LimitExceeded(f"Imagens embutidas somam mais de max_pixels={self.max_pixels}")
             try:
                 saida.append(obj.get_bitmap().to_pil().convert("L"))
             except Exception:

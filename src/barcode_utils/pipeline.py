@@ -59,6 +59,8 @@ DPIS_ESCALONAMENTO_PDF = (200, 300)  # PDF-2, etapa 5
 _FIM_PIX = re.compile(r"6304[0-9A-Fa-f]{4}")
 _MAX_FINS_PIX = 5
 _MAX_QUEBRAS = 8
+_MAX_INICIOS = 20  # pontos de partida `000201` por página
+_MAX_TRECHO = 600  # um BR Code tem até ~512 caracteres
 
 
 def _copia_e_cola_quebrado(texto: str) -> list[str]:
@@ -70,15 +72,19 @@ def _copia_e_cola_quebrado(texto: str) -> list[str]:
     """
     linhas = [linha for linha in re.split(r"\r?\n", texto)]
     candidatos: list[str] = []
+    inicios = 0
     for i, linha in enumerate(linhas):
         inicio = linha.find("000201")
         if inicio < 0:
             continue
-        pedacos = [linha[inicio:], *linhas[i + 1 : i + 1 + _MAX_QUEBRAS]]
+        inicios += 1
+        if inicios > _MAX_INICIOS:
+            break
+        pedacos = [p[:_MAX_TRECHO] for p in (linha[inicio:], *linhas[i + 1 : i + 1 + _MAX_QUEBRAS])]
         for combinacao in itertools.product(("", " "), repeat=len(pedacos) - 1):
             corrido = pedacos[0]
             for junta, pedaco in zip(combinacao, pedacos[1:], strict=True):
-                corrido += junta + pedaco
+                corrido = (corrido + junta + pedaco)[: _MAX_TRECHO * 2]
                 # só vale a pena testar quando a junção já alcançou um fim possível de BR Code
                 for fim in list(_FIM_PIX.finditer(corrido))[:_MAX_FINS_PIX]:
                     candidatos.append(corrido[: fim.end()])
