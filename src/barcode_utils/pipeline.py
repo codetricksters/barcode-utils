@@ -60,6 +60,7 @@ _FIM_PIX = re.compile(r"6304[0-9A-Fa-f]{4}")
 _MAX_FINS_PIX = 5
 _MAX_QUEBRAS = 8
 _MAX_INICIOS = 20  # pontos de partida `000201` por página
+_MAX_CANDIDATOS = 500  # por página
 _MAX_TRECHO = 600  # um BR Code tem até ~512 caracteres
 
 
@@ -88,9 +89,11 @@ def _copia_e_cola_quebrado(texto: str) -> list[str]:
                 # só vale a pena testar quando a junção já alcançou um fim possível de BR Code
                 for fim in list(_FIM_PIX.finditer(corrido))[:_MAX_FINS_PIX]:
                     candidatos.append(corrido[: fim.end()])
+            if len(candidatos) >= _MAX_CANDIDATOS * 4:
+                return list(dict.fromkeys(candidatos))[:_MAX_CANDIDATOS]
         for fim in list(_FIM_PIX.finditer(pedacos[0]))[:_MAX_FINS_PIX]:
             candidatos.append(pedacos[0][: fim.end()])
-    return list(dict.fromkeys(candidatos))
+    return list(dict.fromkeys(candidatos))[:_MAX_CANDIDATOS]
 
 
 def _deteccoes_de_texto(texto: str, pagina: int, clock: Clock) -> list[Detection]:
