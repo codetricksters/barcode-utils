@@ -113,7 +113,7 @@ Todas as pendências abaixo foram resolvidas e ficam como registro das decisões
 | ~~C1~~ | Limiar de densidade do `cleanup_barcode` | Percentil `P=10` da distribuição de colunas da própria imagem; só muda por PR com evidência no golden set |
 | ~~C2~~ | Cores da anotação por `valid` | Confirmadas como na spec 03 (I-9) |
 | ~~C3~~ | Conteúdo de `[all]` | Confirmado: sem `[ocr]`; `[heic]` sai de `[all]` se a verificação da fase 3 achar GPL/AGPL |
-| ~~C4~~ | Licenças embutidas no `pillow-heif` | Verificadas no PR da fase 3; se houver GPL/AGPL, `[heic]` fica fora de `[all]` e da imagem padrão, instalação explícita com aviso |
+| ~~C4~~ | Licenças embutidas no `pillow-heif` | **Verificado na fase 3 (pillow-heif 1.9.0):** a wheel embute `x265` (GPLv2); `libheif` e `libde265` são LGPLv3. Logo `[heic]` fica fora de `[all]` e da imagem padrão, instalação explícita com aviso no README |
 | ~~C5~~ | Nome da classe base de erros | `BarcodeUtilsError` confirmado |
 | ~~C6~~ | Parâmetro `clock` | Confirmado: keyword-only em `detect`, `detect_bytes`, `parse`, `validate_text` e `Parser.parse` |
 | ~~C7~~ | CNPJ alfanumérico no segmento 6 | Só dígitos; letras geram `Issue` de erro e `valid=False` até existir norma publicada |
@@ -150,3 +150,19 @@ Escolhas de detalhe tomadas na implementação; altere se discordar:
 - Sem o extra `[cv]`, a etapa `cleanup_barcode` é pulada com warning `cleanup_indisponivel`.
 - `bd bench` usa como `kinds` os tipos do gabarito de cada documento; gabaritos ficam em `<imagem>.expected.json` e o manifesto traz `sha256` da imagem e do gabarito.
 - O job `golden` do CI ignora o gate (com aviso) enquanto o bucket não tiver amostras.
+
+## Decisões de implementação da fase 3
+
+Escolhas de detalhe tomadas na implementação; altere se discordar:
+
+- `Detection.locations: list[Location]` (aditivo em `v1`): todas as localizações do mesmo código, a principal (`location`) primeiro. Preenchido sempre que há dedupe (C-1). O modelo normativo da spec 00 só tinha `location`.
+- `Location.source: Source | None` (aditivo em `v1`): origem de cada localização. Sem ele, o hit da camada de texto e o da imagem embutida (ambos sem polígono) seriam indistinguíveis e o dedupe os fundiria em uma localização só.
+- Hit de imagem embutida em PDF não tem `polygon`: as coordenadas são da imagem, não da página. Hit de render traz `polygon` e `dpi` do render em que foi lido.
+- Dedupe usa `(kind, canônico)`, com `codigo_barras` para boletos, `chave` para chave e `url` para QR de DF-e. Uma ocorrência válida substitui uma inválida do mesmo código.
+- Boleto híbrido (C-2): só boleto **bancário** + PIX válidos. `consistent` compara `valor` do boleto com a tag 54; sem valor no PIX, `None`. A comparação de nome do recebedor com o beneficiário não existe: o modelo do boleto não guarda o beneficiário.
+- Escalonamento de PDF: 200 e 300 DPI (leitura global), depois as etapas da imagem (LocalAverage, ROI, cleanup) sobre o render de 200 DPI. Em `exhaustive`, a página não escala se já tem hit.
+- Camada de texto: só hit com DV válido; BR Code quebrado em linhas é remontado testando as duas junções (com e sem espaço) em cada quebra, até 8 quebras, e validado pelo CRC.
+- `escalate=False` em PDF executa texto, imagens embutidas e render a 130 DPI.
+- `[heic]` fora de `[all]`: a wheel do `pillow-heif` 1.9.0 embute `x265` (GPLv2); regra do RNF-4 aplicada (ver C4).
+- `bd bench --sinteticos-pdf N`: PDFs sintéticos (texto, imagem, texto + imagem, boleto na última página, imagem borrada). O bench compara também pela forma canônica, porque o hit de texto traz a linha digitável como `raw`.
+- Anotação de hit de texto (PDF-2): o modelo mantém `polygon=None`; `annotate` localiza a caixa dos caracteres no textpage ao desenhar (busca só alfanumérica; em várias linhas, caixa envolvente).

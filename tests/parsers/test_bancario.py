@@ -111,3 +111,36 @@ def test_round_trip_codigo_linha(semente: int) -> None:
     barras, linha = gerar_boleto_bancario(seed=semente, clock=CLOCK)
     assert linha_para_barras(linha) == barras
     assert barras_para_linha(barras) == linha
+
+
+def test_status_de_vencimento_v1_a_v3() -> None:
+    from datetime import date, timedelta
+
+    from barcode_utils import FixedClock
+    from barcode_utils.generate import gerar_boleto_bancario
+    from barcode_utils.parsers.boleto.bancario import parse_bancario
+
+    base = FixedClock(date(2026, 12, 11))
+    codigo = gerar_boleto_bancario(seed=1, clock=base)[0]
+    venc = parse_bancario(codigo, clock=base)[0]
+    assert venc is not None and venc.vencimento is not None
+    for deslocamento, vencido in ((1, True), (0, False), (-1, False)):
+        hoje = FixedClock(venc.vencimento + timedelta(days=deslocamento))
+        b = parse_bancario(codigo, clock=hoje)[0]
+        assert b is not None
+        assert b.vencido is vencido
+        assert b.dias_para_vencimento == -deslocamento
+
+
+def test_sem_vencimento_status_none() -> None:
+    from datetime import date
+
+    from barcode_utils import FixedClock
+    from barcode_utils.parsers.boleto.bancario import barras_para_linha, dv_geral, parse_bancario
+
+    barras = "00190" + "0000" + "0000012345" + "0" * 25  # fator 0; posição 4 ainda sem o DV
+    barras = barras[:4] + str(dv_geral(barras)) + barras[5:]
+    b, _ = parse_bancario(barras, clock=FixedClock(date(2026, 12, 11)))
+    assert b is not None and b.vencimento is None
+    assert b.vencido is None and b.dias_para_vencimento is None
+    assert barras_para_linha(barras)

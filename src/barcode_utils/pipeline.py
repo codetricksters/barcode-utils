@@ -6,6 +6,8 @@ sem hit válido dos tipos pedidos): binarizer LocalAverage, ROI inferior e super
 """
 
 import hashlib
+import itertools
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -14,13 +16,14 @@ import numpy as np
 from numpy.typing import NDArray
 from PIL import Image
 
-from barcode_utils.api import parse
+from barcode_utils.api import parse, validate_text
 from barcode_utils.clock import Clock
 from barcode_utils.config import DetectOptions
 from barcode_utils.decoders.preprocess import cleanup_barcode, cv_disponivel
 from barcode_utils.decoders.zxing import Leitura, ler
 from barcode_utils.models import Detection, Issue, Kind, Location, Source, Symbology
 from barcode_utils.sources.image import FonteImagem
+from barcode_utils.sources.pdf import DPI_BASE, FontePdf
 
 TAMANHO_ITF = 44
 LADO_PEQUENO_PX = 1500  # abaixo disso a página recebe upscale 2x
@@ -50,7 +53,59 @@ def ordem_das_paginas(total: int, ordem: str, max_paginas: int) -> list[int]:
     return [ultimo, *indices[:-1]]
 
 
-def _detection(leitura: Leitura, pagina: int, clock: Clock) -> Detection | None:
+DPIS_ESCALONAMENTO_PDF = (200, 300)  # PDF-2, etapa 5
+
+
+_FIM_PIX = re.compile(r"6304[0-9A-Fa-f]{4}")
+_MAX_FINS_PIX = 5
+_MAX_QUEBRAS = 8
+
+
+def _copia_e_cola_quebrado(texto: str) -> list[str]:
+    """Candidatos de BR Code que o PDF quebrou em várias linhas (`000201…6304XXXX`).
+
+    O pdfium quebra tanto no meio de palavras quanto em espaços (que podem ou não ser
+    mantidos); como o CRC valida o resultado, tenta as duas junções em cada quebra, até
+    `_MAX_QUEBRAS` quebras por trecho.
+    """
+    linhas = [linha for linha in re.split(r"\r?\n", texto)]
+    candidatos: list[str] = []
+    for i, linha in enumerate(linhas):
+        inicio = linha.find("000201")
+        if inicio < 0:
+            continue
+        pedacos = [linha[inicio:], *linhas[i + 1 : i + 1 + _MAX_QUEBRAS]]
+        for combinacao in itertools.product(("", " "), repeat=len(pedacos) - 1):
+            corrido = pedacos[0]
+            for junta, pedaco in zip(combinacao, pedacos[1:], strict=True):
+                corrido += junta + pedaco
+                # só vale a pena testar quando a junção já alcançou um fim possível de BR Code
+                for fim in list(_FIM_PIX.finditer(corrido))[:_MAX_FINS_PIX]:
+                    candidatos.append(corrido[: fim.end()])
+        for fim in list(_FIM_PIX.finditer(pedacos[0]))[:_MAX_FINS_PIX]:
+            candidatos.append(pedacos[0][: fim.end()])
+    return list(dict.fromkeys(candidatos))
+
+
+def _deteccoes_de_texto(texto: str, pagina: int, clock: Clock) -> list[Detection]:
+    """Hits válidos da camada de texto (PDF-2, etapa 2). Sem polígono; só DV válido conta."""
+    achados: dict[str, Detection] = {}
+    for trecho in [*texto.splitlines(), texto, *_copia_e_cola_quebrado(texto)]:
+        for d in validate_text(trecho, clock=clock):
+            if d.valid and d.id not in achados:
+                achados[d.id] = d.model_copy(
+                    update={
+                        "source": Source.PDF_TEXT,
+                        "symbology": Symbology.TEXT,
+                        "location": Location(page=pagina, source=Source.PDF_TEXT),
+                    }
+                )
+    return list(achados.values())
+
+
+def _detection(
+    leitura: Leitura, pagina: int, clock: Clock, dpi: int | None = None
+) -> Detection | None:
     if leitura.symbology is Symbology.ITF and len(leitura.texto) != TAMANHO_ITF:
         return None  # I-2: ITF sem checksum próprio; só tamanho 44 é candidato a boleto
     d = parse(leitura.texto, leitura.symbology, clock=clock)
@@ -59,7 +114,12 @@ def _detection(leitura: Leitura, pagina: int, clock: Clock) -> Detection | None:
         update={
             "id": hashlib.sha256(chave).hexdigest()[:12],
             "source": Source.IMAGE,
-            "location": Location(page=pagina, polygon=leitura.polygon),
+            "location": Location(
+                page=pagina,
+                polygon=leitura.polygon or None,
+                dpi=dpi,
+                source=Source.IMAGE,
+            ),
         }
     )
 
@@ -116,7 +176,7 @@ def _etapas_de_escalonamento() -> list[Etapa]:
 
 
 def executar(
-    fonte: FonteImagem, options: DetectOptions, clock: Clock, aviso_cv: bool = True
+    fonte: FonteImagem | FontePdf, options: DetectOptions, clock: Clock, aviso_cv: bool = True
 ) -> Execucao:
     """Executa a cascata sobre as páginas da fonte, respeitando deadline e `stop_when`."""
     inicio = time.monotonic()
@@ -161,23 +221,93 @@ def executar(
             return not pagina_valida
         return faltando()
 
-    def registrar(leituras: list[Leitura], pagina: int) -> bool:
+    def adicionar(d: Detection) -> None:
+        saida.deteccoes.append(d)
+        if d.valid and (pedidos is None or d.kind in pedidos):
+            encontrados.add(d.kind)
+
+    def pagina_tem_hit(pagina: int) -> bool:
+        return any(
+            d.valid and d.location.page == pagina and (pedidos is None or d.kind in pedidos)
+            for d in saida.deteccoes
+        )
+
+    def registrar_texto(textos: list[Detection], pagina: int) -> bool:
+        for d in textos:
+            chave = (pagina, d.symbology, d.raw)
+            if chave not in vistos:
+                vistos.add(chave)
+                adicionar(d)
+        return pagina_tem_hit(pagina)
+
+    def registrar(leituras: list[Leitura], pagina: int, dpi: int | None = None) -> bool:
         """Adiciona detecções novas; devolve `True` se a página já tem hit válido pedido."""
         for leitura in leituras:
             chave = (pagina, leitura.symbology, leitura.texto)
             if chave in vistos:
                 continue
-            d = _detection(leitura, pagina, clock)
+            d = _detection(leitura, pagina, clock, dpi)
             if d is None:
                 continue
             vistos.add(chave)
-            saida.deteccoes.append(d)
-            if d.valid and (pedidos is None or d.kind in pedidos):
-                encontrados.add(d.kind)
+            adicionar(d)
         return any(
             d.valid and d.location.page == pagina and (pedidos is None or d.kind in pedidos)
             for d in saida.deteccoes
         )
+
+    def _pagina_pdf(pdf: FontePdf, pagina: int) -> bool:
+        """Cascata do PDF (PDF-2). Devolve `True` se o deadline estourou no meio da página."""
+        exaustivo = options.stop_when == "exhaustive"
+
+        t0 = time.monotonic()
+        valida = registrar_texto(_deteccoes_de_texto(pdf.texto(pagina), pagina, clock), pagina)
+        tempo("texto", t0)
+        if valida and not exaustivo:
+            return False
+
+        t0 = time.monotonic()
+        for embutida in pdf.imagens(pagina):
+            # coordenadas da imagem embutida não são as da página: sem polígono
+            leituras = [Leitura(i.symbology, i.texto, []) for i in ler(_cinza(embutida), "global")]
+            valida = registrar(leituras, pagina)
+        tempo("imagens_embutidas", t0)
+        if valida and not exaustivo:
+            return False
+
+        if deadline.estourou():
+            return True
+        t0 = time.monotonic()
+        dpi_base = pdf.dpi_efetivo(pagina, DPI_BASE)
+        valida = registrar(ler(_cinza(pdf.pagina(pagina, dpi_base)), "global"), pagina, dpi_base)
+        tempo("leitura_original", t0)
+        if not options.escalate or not precisa_escalar(valida):
+            return False
+
+        cinza_200: NDArray[np.uint8] | None = None
+        dpi_200 = 0
+        for dpi in DPIS_ESCALONAMENTO_PDF:
+            if deadline.estourou():
+                return True
+            t0 = time.monotonic()
+            efetivo = pdf.dpi_efetivo(pagina, dpi)
+            cinza = _cinza(pdf.pagina(pagina, efetivo))
+            if cinza_200 is None:
+                cinza_200, dpi_200 = cinza, efetivo
+            valida = registrar(ler(cinza, "global"), pagina, efetivo)
+            tempo(f"render_{dpi}", t0)
+            if not precisa_escalar(valida):
+                return False
+        assert cinza_200 is not None
+        for nome, etapa in _etapas_de_escalonamento():
+            if deadline.estourou():
+                return True
+            t0 = time.monotonic()
+            valida = registrar(etapa(cinza_200), pagina, dpi_200)
+            tempo(nome, t0)
+            if not precisa_escalar(valida):
+                break
+        return False
 
     parcial = False
     for pagina in ordem_das_paginas(fonte.paginas, options.page_order, options.max_pages):
@@ -186,6 +316,11 @@ def executar(
         if deadline.estourou():
             parcial = True
             break
+        if isinstance(fonte, FontePdf):
+            if _pagina_pdf(fonte, pagina):
+                parcial = True
+                break
+            continue
         t0 = time.monotonic()
         img = fonte.pagina(pagina)
         tempo("carga", t0)

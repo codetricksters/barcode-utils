@@ -49,7 +49,7 @@ Componente reutilizável que detecta, valida e extrai dados de **boleto** (banc�
   | `[client]` | `httpx` (SDK cliente, spec 09) |
   | `[pix]` | `pyjwt[crypto]`, `publicsuffix2` e `httpx` (consulta ao PIX dinâmico, spec 09) |
   | `[ocr]` | binding do Tesseract; exige `tesseract-ocr` no sistema (RNF-5) |
-  | `[all]` | `pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client` e `pix`. **Não inclui `[ocr]`**, por depender de pacote do sistema. **Regra do `[heic]`:** se a verificação de licenças da fase 3 (RNF-4) encontrar componente GPL/AGPL embutido na wheel, `[heic]` sai de `[all]` e da imagem padrão, vira instalação explícita e o README passa a trazer o aviso de licença |
+  | `[all]` | `pdf`, `cv`, `api`, `redis`, `s3`, `client` e `pix`. **Não inclui `[ocr]`**, por depender de pacote do sistema, **nem `[heic]`** (a wheel embute `x265`, GPLv2; verificado na fase 3). **Regra do `[heic]`:** se a verificação de licenças da fase 3 (RNF-4) encontrar componente GPL/AGPL embutido na wheel, `[heic]` sai de `[all]` e da imagem padrão, vira instalação explícita e o README passa a trazer o aviso de licença |
 - **Descartadas:** `pyzbar`, `PyMuPDF`, `TinyDB`, `imutils`, `matplotlib`, `deskew`.
 - O pin `numpy ^1.26` do legado deixa de existir junto com o código que usava `np.int0`.
 

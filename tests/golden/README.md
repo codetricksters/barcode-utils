@@ -9,6 +9,6 @@ e de cada gabarito.
   mantenedor revisa e aprova cada amostra (G-4) antes de ela entrar no manifesto. Mudar um gabarito
   exige nova aprovação e novo manifesto.
 - Gerar o manifesto (manual): `uv run python tools/gerar_manifesto.py PASTA`.
-- Rodar o gate localmente: `uv run bd bench --dir PASTA --manifest tests/golden/manifest.json`.
+- Rodar o gate localmente: `uv run bd bench --dir PASTA --manifesto tests/golden/manifest.json`.
 - No CI, o job `golden` assume a role OIDC de leitura, baixa `golden/` e roda o mesmo comando. Ele
   só roda em `main` e em PRs do próprio repositório (forks não recebem token OIDC).

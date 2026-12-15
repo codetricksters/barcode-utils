@@ -6,8 +6,9 @@ from PIL import Image, ImageDraw, ImageFont
 
 from barcode_utils.config import DetectOptions
 from barcode_utils.errors import InputError
-from barcode_utils.models import Detection, DetectionResult
+from barcode_utils.models import Detection, DetectionResult, Location, Source
 from barcode_utils.sources.image import abrir
+from barcode_utils.sources.pdf import DPI_BASE, FontePdf
 from barcode_utils.sources.sniff import exigir_tipo
 
 MARGEM_CAIXA = 9
@@ -46,7 +47,7 @@ def _desenhar(
 ) -> None:
     pontos = d.location.polygon
     if not pontos:
-        return  # hits da camada de texto não têm polígono (fase 3 usa o bbox dos caracteres)
+        return  # hit sem polígono e sem caixa localizada no textpage: nada a desenhar
     cores = _VALIDO if d.valid else _SUSPEITO
     xs = [p[0] for p in pontos]
     ys = [p[1] for p in pontos]
@@ -67,6 +68,8 @@ def annotate(
 
     O chamador decide se grava em disco e se expõe a imagem: o rótulo contém o código lido.
     """
+    dpi_base: int | None = None
+    pdf: FontePdf | None = None
     if isinstance(image_or_path, Image.Image):
         base = image_or_path.convert("RGB")
     else:
@@ -76,10 +79,30 @@ def annotate(
         except OSError as e:
             raise InputError(f"Não foi possível ler {caminho}: {e}") from e
         fonte_img = abrir(data, exigir_tipo(data), max_pixels=DetectOptions().max_pixels)
+        if isinstance(fonte_img, FontePdf):
+            pdf = fonte_img
+            dpi_base = fonte_img.dpi_efetivo(page, DPI_BASE)
         base = fonte_img.pagina(page).convert("RGB")
     draw = ImageDraw.Draw(base)
     fonte = ImageFont.load_default(size=TAMANHO_FONTE)
     for d in result.detections:
-        if d.location.page == page:
-            _desenhar(draw, d, fonte)
+        for local in d.locations or [d.location]:
+            if local.page == page:
+                if pdf is not None and local.source is Source.PDF_TEXT and not local.polygon:
+                    # hit de texto: sem polígono no modelo; a caixa vem dos caracteres (PDF-2)
+                    caixa = pdf.caixa_texto(page, d.raw, dpi_base or DPI_BASE)
+                    local = local.model_copy(update={"polygon": caixa, "dpi": dpi_base})
+                _desenhar(
+                    draw, d.model_copy(update={"location": _na_escala(local, dpi_base)}), fonte
+                )
     return base
+
+
+def _na_escala(local: Location, dpi_base: int | None) -> Location:
+    """Reescala o polígono lido em outro DPI (PDF) para o DPI da página desenhada."""
+    if dpi_base is None or local.dpi is None or local.polygon is None or local.dpi == dpi_base:
+        return local
+    f = dpi_base / local.dpi
+    return local.model_copy(
+        update={"polygon": [(round(x * f), round(y * f)) for x, y in local.polygon]}
+    )

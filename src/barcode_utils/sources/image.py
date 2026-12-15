@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from PIL import Image, ImageOps
 
 from barcode_utils.errors import InputError, LimitExceeded
+from barcode_utils.sources.pdf import FontePdf, abrir_pdf
 from barcode_utils.sources.sniff import HEIC, PDF
 
 
@@ -39,10 +40,10 @@ class FonteImagem:
         return quadro.copy()
 
 
-def abrir(data: bytes, media_type: str, *, max_pixels: int) -> FonteImagem:
+def abrir(data: bytes, media_type: str, *, max_pixels: int) -> "FonteImagem | FontePdf":
     """Abre os bytes como imagem, lendo só o cabeçalho (`img.size` antes de `load()`)."""
     if media_type == PDF:
-        raise InputError("PDF só é suportado a partir da fase 3 (extra [pdf])")
+        return abrir_pdf(data, max_pixels=max_pixels)
     if media_type == HEIC:
         try:
             import pillow_heif

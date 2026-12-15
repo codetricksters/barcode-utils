@@ -78,6 +78,7 @@ def parse_bancario(
         issues.append(issue_aviso("valor_em_aberto", "Boleto sem valor definido (valor em aberto)"))
 
     banco = barras[0:3]
+    dias = (vencimento - clock.today()).days if vencimento is not None else None
     boleto = BoletoBancario(
         codigo_barras=barras,
         linha_digitavel=barras_para_linha(barras),
@@ -88,5 +89,7 @@ def parse_bancario(
         vencimento=vencimento,
         valor=valor,
         campo_livre=barras[19:44],
+        vencido=dias < 0 if dias is not None else None,  # V-3: no dia do vencimento, não vencido
+        dias_para_vencimento=dias,
     )
     return boleto, issues

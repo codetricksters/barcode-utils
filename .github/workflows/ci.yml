@@ -30,7 +30,7 @@ jobs:
       - name: Pytest
         run: uv run pytest
       - name: Recall em imagens sintéticas (meta >= 90%)
-        run: uv run bd bench --sinteticos 48 --seed 1 --min-recall 0.9
+        run: uv run bd bench --sinteticos 48 --sinteticos-pdf 50 --seed 1 --min-recall 0.9
 
   golden:
     # Só onde há acesso ao bucket: push em main e PRs do próprio repositório (não forks).
@@ -61,4 +61,4 @@ jobs:
             exit 0
           fi
           uv sync --frozen --all-extras
-          uv run bd bench --dir golden-data --manifest tests/golden/manifest.json --min-recall 0.9
+          uv run bd bench --dir golden-data --manifesto tests/golden/manifest.json --min-recall 0.9
