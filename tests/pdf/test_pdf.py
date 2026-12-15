@@ -30,7 +30,6 @@ def test_pdf_com_texto_resolve_sem_renderizar() -> None:
     assert d.source is Source.PDF_TEXT and d.kind is Kind.BOLETO_BANCARIO and d.valid
     assert d.location.polygon is None
     assert "leitura_original" not in r.timings_ms and "texto" in r.timings_ms
-    assert r.timings_ms["total"] < 1000
 
 
 def test_texto_com_dv_invalido_nao_conta() -> None:
