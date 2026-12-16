@@ -115,6 +115,24 @@ class FontePdf:
                 continue
         return saida
 
+    def dpi_nativo_imagem_grande(self, indice: int) -> float | None:
+        """DPI nativo da maior imagem embutida que cobre ao menos metade da largura da página.
+
+        `None` se a página não tem imagem assim (PDF vetorial ou imagens pequenas).
+        """
+        pagina = self._pagina(indice)
+        largura_pagina, _ = self._tamanho_pt(pagina)
+        melhor: tuple[float, float] | None = None  # (largura em pt, dpi)
+        for obj in pagina.get_objects(filter=[_pdfium().raw.FPDF_PAGEOBJ_IMAGE]):
+            esquerda, _, direita, _ = obj.get_bounds()
+            largura_pt = direita - esquerda
+            if largura_pt < largura_pagina / 2:
+                continue
+            px, _ = obj.get_px_size()
+            if melhor is None or largura_pt > melhor[0]:
+                melhor = (largura_pt, px / (largura_pt / _PT_POR_POLEGADA))
+        return None if melhor is None else melhor[1]
+
     def pagina(self, indice: int, dpi: int = DPI_BASE) -> Image.Image:
         """Render em tons de cinza no DPI pedido, reduzido para caber em `max_pixels`."""
         efetivo = self.dpi_efetivo(indice, dpi)

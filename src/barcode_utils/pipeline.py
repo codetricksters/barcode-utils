@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 from numpy.typing import NDArray
-from PIL import Image
+from PIL import Image, ImageFilter, ImageOps
 
 from barcode_utils.api import parse, validate_text
 from barcode_utils.clock import Clock
@@ -54,6 +54,8 @@ def ordem_das_paginas(total: int, ordem: str, max_paginas: int) -> list[int]:
 
 
 DPIS_ESCALONAMENTO_PDF = (200, 300)  # PDF-2, etapa 5
+DPI_SCAN_BAIXO = 250  # raster nativo abaixo disso ganha 400 dpi e quadrantes ampliados
+DPI_PROFUNDO = 400
 
 
 _FIM_PIX = re.compile(r"6304[0-9A-Fa-f]{4}")
@@ -173,6 +175,25 @@ def _etapas_de_escalonamento() -> list[Etapa]:
         )
         return [_mapear(item, escala=2.0) for item in ler(grande, "local")]
 
+    def quadrantes(cinza: NDArray[np.uint8]) -> list[Leitura]:
+        """Quadrantes com sobreposição, ampliados 1,5x, com autocontraste e leve desfoque."""
+        altura, largura = cinza.shape
+        achados: list[Leitura] = []
+        for y0, y1 in ((0, 0.6), (0.4, 1.0)):
+            for x0, x1 in ((0, 0.6), (0.4, 1.0)):
+                dx, dy = int(largura * x0), int(altura * y0)
+                recorte = Image.fromarray(cinza[dy : int(altura * y1), dx : int(largura * x1)])
+                grande = ImageOps.autocontrast(
+                    recorte.resize(
+                        (round(recorte.width * 1.5), round(recorte.height * 1.5)),
+                        Image.Resampling.LANCZOS,
+                    ),
+                    cutoff=2,
+                ).filter(ImageFilter.GaussianBlur(1))
+                lidas = ler(np.asarray(grande, dtype=np.uint8), "local")
+                achados.extend(_mapear(item, dx=dx, dy=dy, escala=1.5) for item in lidas)
+        return achados
+
     etapas: list[Etapa] = [
         ("local_average", local),
         ("roi_inferior", roi(False)),
@@ -181,6 +202,7 @@ def _etapas_de_escalonamento() -> list[Etapa]:
     if cv_disponivel():
         etapas.append(("cleanup_barcode", limpeza))
     etapas.append(("upscale_2x", upscale))
+    etapas.append(("quadrantes_1_5x", quadrantes))
     return etapas
 
 
@@ -295,6 +317,8 @@ def executar(
 
         cinza_200: NDArray[np.uint8] | None = None
         dpi_200 = 0
+        cinza_300: NDArray[np.uint8] | None = None
+        dpi_300 = 0
         for dpi in DPIS_ESCALONAMENTO_PDF:
             if deadline.estourou():
                 return True
@@ -303,16 +327,35 @@ def executar(
             cinza = _cinza(pdf.pagina(pagina, efetivo))
             if cinza_200 is None:
                 cinza_200, dpi_200 = cinza, efetivo
+            elif dpi == 300:
+                cinza_300, dpi_300 = cinza, efetivo
             valida = registrar(ler(cinza, "global"), pagina, efetivo)
             tempo(f"render_{dpi}", t0)
             if not precisa_escalar(valida):
                 return False
         assert cinza_200 is not None
-        for nome, etapa in _etapas_de_escalonamento():
+        nativo = pdf.dpi_nativo_imagem_grande(pagina)
+        scan_baixo = nativo is not None and nativo < DPI_SCAN_BAIXO
+        if scan_baixo:
             if deadline.estourou():
                 return True
             t0 = time.monotonic()
-            valida = registrar(etapa(cinza_200), pagina, dpi_200)
+            efetivo = pdf.dpi_efetivo(pagina, DPI_PROFUNDO)
+            valida = registrar(ler(_cinza(pdf.pagina(pagina, efetivo)), "global"), pagina, efetivo)
+            tempo(f"render_{DPI_PROFUNDO}", t0)
+            if not precisa_escalar(valida):
+                return False
+        for nome, etapa in _etapas_de_escalonamento():
+            if nome == "quadrantes_1_5x" and not scan_baixo:
+                continue
+            if deadline.estourou():
+                return True
+            t0 = time.monotonic()
+            # QRs pequenos em scans ruins só aparecem ampliando a 300 dpi
+            if nome == "quadrantes_1_5x" and cinza_300 is not None:
+                valida = registrar(etapa(cinza_300), pagina, dpi_300)
+            else:
+                valida = registrar(etapa(cinza_200), pagina, dpi_200)
             tempo(nome, t0)
             if not precisa_escalar(valida):
                 break

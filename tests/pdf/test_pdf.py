@@ -171,3 +171,22 @@ def test_annotate_desenha_caixa_do_hit_de_texto(tmp_path: Path) -> None:
 def test_caixa_texto_ausente_devolve_none() -> None:
     fonte = fonte_pdf.abrir_pdf(pdf_sintetico([(["nada aqui"], None)]), max_pixels=10**8)
     assert fonte.caixa_texto(0, "12345678", 130) is None
+
+
+def test_dpi_nativo_da_imagem_grande() -> None:
+    from io import BytesIO
+
+    from PIL import Image
+
+    buf = BytesIO()
+    # A4 a 100 dpi de resolução nativa (~827 px de largura)
+    Image.new("L", (827, 1169), 255).save(buf, "PDF", resolution=100.0)
+    fonte = fonte_pdf.abrir_pdf(buf.getvalue(), max_pixels=10**8)
+    dpi = fonte.dpi_nativo_imagem_grande(0)
+    assert dpi is not None and 95 <= dpi <= 105
+    assert (
+        fonte_pdf.abrir_pdf(
+            pdf_sintetico([(["x"], None)]), max_pixels=10**8
+        ).dpi_nativo_imagem_grande(0)
+        is None
+    )
