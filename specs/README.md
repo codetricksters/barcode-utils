@@ -76,6 +76,11 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | Golden set, JSON esperado | Também no S3 privado; nenhum dado de leitura no git |
 | Metas do bench | Recall por documento (gate desde a fase 2); p95 por documento ponta a ponta na API, só a partir da fase 4 |
 | Cognito | Será criado neste projeto (fase 6) |
+| API: chaves | `BD_API_KEYS` (CSV); sem chaves configuradas, toda rota `/v1` responde 401. Secrets Manager entra via `secrets` da task do ECS, sem boto3 no app |
+| API: `page` | Índice 0-based, como em `annotated` e `Location.page` |
+| API: códigos de erro | `code` ∈ opcoes_invalidas, recurso_indisponivel (400), chave_invalida (401), limite_excedido (413), tipo_nao_suportado (415), validacao (422), fila_cheia (429), indisponivel (503), timeout (504), erro_interno (500); `type` = `urn:barcode-utils:problem:<code>` |
+| API: fila | Admitidos = `pool_workers + queue_max`; acima disso 429 com `Retry-After`. Kill duro = `deadline_s` + `hard_timeout_margin_s` (5 s) |
+| Worker: `RLIMIT_AS` | Aplicado no initializer com `OPENBLAS_NUM_THREADS=1` (sem isso o OpenBLAS falha em `pthread_create` e o pool trava). Padrão da imagem: `BD_WORKER_MEMORY_MB=2048` (2 workers em 4 GB) |
 
 ## Histórico de pendências: **nenhuma aberta**
 
