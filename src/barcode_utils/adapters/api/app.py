@@ -241,6 +241,25 @@ def create_app(
         finally:
             metricas.fila(executor.profundidade)
 
+    if s.ui_enabled:
+        from barcode_utils.adapters.ui.rotas import Contexto, registrar_ui
+
+        def _resultado_ok(r: DetectionResult) -> None:
+            log.info("detect_ui", **resumo_log(r))
+            metricas.resultado(r)
+
+        registrar_ui(
+            app,
+            Contexto(
+                settings=s,
+                ler_entrada=ler_entrada,
+                opcoes=opcoes,
+                executar=executar,
+                detectar_fn=detectar_fn,
+                resultado_ok=_resultado_ok,
+            ),
+        )
+
     # --- endpoints ---------------------------------------------------------------------
     @app.post("/v1/detect", response_model=DetectHttpResponse, dependencies=protegido)
     async def detect(request: Request) -> DetectHttpResponse:

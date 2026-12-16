@@ -1,0 +1,18 @@
+# Tasks 07: Fase 6, UI web
+
+Spec: [07-fase6-ui.md](07-fase6-ui.md)
+
+Uma task por vez, na ordem. Marque `[x]` só depois de rodar a verificação e ela passar.
+
+## Implementação
+- [x] T1. UI em `adapters/ui/` (Jinja + HTMX 2.0.4 vendorizado): upload com drag-and-drop, resultado com abas por página, cards, banner híbrido, JSON bruto e downloads, colar e validar, sobre e limites (U-1 a U-5, U-8).
+- [x] T2. `BD_UI_ENABLED` (padrão `false`): a UI não tem auth própria e só deve ser ligada atrás do ALB com Cognito.
+- [ ] T3. PIX dinâmico na UI com opt-in explícito (U-6): depende da fase 8.
+- [ ] T4. Cognito + Entra ID no Terraform e redirecionamento do não autenticado (U-7): só no deploy, **após confirmação**.
+
+## Testes
+- [x] T5. `tests/api/test_ui.py` (httpx): parciais, upload inválido, limite, escape de HTML, UI desligada por padrão.
+- [ ] T6. Teste manual em navegador (drag-and-drop, abas, copiar, spinner). **Não executado por mim:** o Chrome DevTools MCP não achou o Chrome no WSL.
+
+## Documentação
+- [x] T7. Decisões em `specs/README.md`.

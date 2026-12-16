@@ -30,6 +30,9 @@ class Settings(BaseSettings):
     pix_fetch_allow_domains: list[str] = Field(default_factory=list)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
     emf_namespace: str = "BarcodeUtils"
+    ui_enabled: bool = (
+        False  # /ui sem auth própria: só ligar atrás do ALB com Cognito (spec 07, U-7)
+    )
 
     @field_validator("pix_fetch_allow_domains", mode="before")
     @classmethod

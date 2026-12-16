@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block corpo %}
+<section aria-labelledby="h-upload">
+  <h1 id="h-upload">Ler boleto, PIX ou nota fiscal</h1>
+  <form id="form-upload" hx-post="/ui/detect" hx-target="#resultado" hx-swap="innerHTML"
+        hx-encoding="multipart/form-data" hx-indicator="#spinner">
+    <label id="dropzone" class="dropzone" for="arquivo">
+      <span>Arraste um arquivo aqui ou clique para escolher</span>
+      <small>PDF, JPEG, PNG, TIFF, WebP ou HEIC</small>
+      <input id="arquivo" type="file" name="file" required
+             accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.webp,.heic,application/pdf,image/*">
+      <output id="nome-arquivo"></output>
+    </label>
+    <fieldset>
+      <legend>Tipos esperados (opcional)</legend>
+      {% for valor, rotulo in kinds %}
+      <label class="inline"><input type="checkbox" name="kinds" value="{{ valor }}"> {{ rotulo }}</label>
+      {% endfor %}
+    </fieldset>
+    <label>Parar quando
+      <select name="stop_when">
+        <option value="all_kinds_found">todos os tipos forem achados</option>
+        <option value="first_valid">houver o primeiro válido</option>
+        <option value="exhaustive">tudo for varrido</option>
+      </select>
+    </label>
+    <button type="submit">Ler arquivo</button>
+    <span id="spinner" class="htmx-indicator" role="status">Lendo…</span>
+  </form>
+  <p class="nota">O arquivo não é guardado: só existe durante a leitura.</p>
+  <div id="resultado" aria-live="polite"></div>
+</section>
+
+<section id="colar" aria-labelledby="h-colar">
+  <h2 id="h-colar">Colar e validar</h2>
+  <p>Cole uma linha digitável, copia-e-cola PIX ou chave de acesso.</p>
+  <textarea name="text" rows="3" spellcheck="false" autocomplete="off"
+            hx-post="/ui/validate" hx-trigger="keyup changed delay:300ms" hx-target="#validacao"
+            aria-label="Texto a validar"></textarea>
+  <div id="validacao" aria-live="polite"></div>
+</section>
+{% endblock %}

@@ -1,0 +1,32 @@
+{% if hibrido %}
+<p class="banner">Boleto híbrido: este documento tem código de boleto e PIX.
+{% if inconsistente %}<strong>Os valores ou dados dos dois códigos não batem.</strong>{% endif %}</p>
+{% endif %}
+{% for w in warnings %}<p class="aviso"><code>{{ w.code }}</code> {{ w.message }}</p>{% endfor %}
+<div class="resultado-grade">
+  <div class="imagens">
+    {% if anotadas %}
+    <div role="tablist" class="abas">
+      {% for pagina, _ in anotadas %}
+      <button type="button" role="tab" data-aba="p{{ pagina }}" aria-selected="{{ 'true' if loop.first else 'false' }}">Página {{ pagina + 1 }}</button>
+      {% endfor %}
+    </div>
+    {% for pagina, png in anotadas %}
+    <figure id="p{{ pagina }}" class="aba-painel" {% if not loop.first %}hidden{% endif %}>
+      <img alt="Página {{ pagina + 1 }} anotada" src="data:image/png;base64,{{ png }}">
+      <a download="pagina-{{ pagina + 1 }}.png" href="data:image/png;base64,{{ png }}">Baixar PNG</a>
+    </figure>
+    {% endfor %}
+    {% else %}
+    <p class="vazio">Sem imagem anotada ({{ paginas }} página{{ 's' if paginas != 1 }}).</p>
+    {% endif %}
+  </div>
+  <div class="cards">
+    {% include "cards.html" %}
+    <details>
+      <summary>JSON bruto</summary>
+      <pre>{{ json_bruto }}</pre>
+    </details>
+    <a download="leitura-{{ sha }}.json" href="data:application/json;base64,{{ json_b64 }}">Baixar JSON</a>
+  </div>
+</div>
