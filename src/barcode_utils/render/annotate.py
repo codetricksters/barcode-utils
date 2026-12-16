@@ -15,7 +15,7 @@ MARGEM_CAIXA = 9
 ESPESSURA_CAIXA = 2
 ESPESSURA_POLIGONO = 1
 AMPLIACAO_POLIGONO = 1.02
-DESLOCAMENTO_ROTULO = 3 * MARGEM_CAIXA
+DESLOCAMENTO_ROTULO = 4  # logo abaixo da linha azul (espessura 2), sem tocá-la
 TAMANHO_FONTE = 12
 
 _VALIDO = {"caixa": (0, 0, 255), "poligono": (0, 200, 0), "rotulo": (180, 0, 0)}

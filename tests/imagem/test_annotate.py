@@ -38,12 +38,15 @@ def test_nao_altera_a_imagem_original_e_retorna_pil() -> None:
     assert base.getpixel((91, 120)) == (255, 255, 255)
 
 
-def test_rotulo_abaixo_da_caixa() -> None:
+def test_rotulo_logo_abaixo_da_caixa_sem_tocar_a_linha() -> None:
     saida = annotate(Image.new("RGB", (400, 300), "white"), _resultado(True, POLIGONO))
-    # base da caixa = 140 + 9 = 149; rótulo em y >= 149 + 27 = 176
-    faixa = saida.crop((91, 176, 200, 195))
+    # base da caixa = 140 + 9 = 149; a linha azul ocupa y = 148..149; rótulo começa em y >= 153
+    assert saida.getpixel((120, 149)) == AZUL
+    assert saida.crop((91, 150, 200, 152)).getextrema() == ((255, 255), (255, 255), (255, 255))
+    faixa = saida.crop((91, 153, 200, 170))
     assert faixa.getextrema() != ((255, 255), (255, 255), (255, 255))
-    assert saida.crop((91, 152, 200, 174)).getextrema() == ((255, 255), (255, 255), (255, 255))
+    # nada do rótulo desce muito além da altura da fonte
+    assert saida.crop((91, 175, 200, 195)).getextrema() == ((255, 255), (255, 255), (255, 255))
 
 
 def test_sem_polygon_nao_desenha_nada() -> None:
