@@ -57,6 +57,8 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | Repositório ECR | `barcode-utils`, sem prefixo de organização |
 | Nome do projeto | `barcode-utils` em tudo: repositório git, pacote de distribuição, import `barcode_utils`, ECR e cluster ECS. Script de linha de comando continua `bd` |
 | Bucket S3 | `barcode-utils-<id-da-conta>-<região>`, montado no Terraform a partir de `aws_caller_identity` e da região (sem valores literais no git) |
+| State do Terraform | No bucket único `barcode-utils-<id-da-conta>-<região>`, chave `barcode-utils/terraform.tfstate`, com versionamento ligado (feito na AWS em 2026-12-16), SSE AES256 e Block Public Access; lock nativo. Nome do bucket via `-backend-config`, fora do git |
+| Infra da fase 4 | `plan` rodado: 19 a criar, 0 a alterar/destruir; `apply` **não** rodado. Host público e prioridade da regra do listener 443 ficam em `terraform.tfvars` (ignorado). `/ui` desligada (`ui_habilitada=false`) até o Cognito (fase 6, T4). Antes do `apply`: publicar imagem no ECR (aplicar o ECR primeiro) e definir o valor do segredo `BD_API_KEYS` |
 | `bd generate` | Argumentos explícitos, `--seed`, texto no stdout, `--imagem` opcional |
 | Biblioteca JWS | `pyjwt[crypto]` |
 | `[all]` | Inclui `pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`; **não** inclui `ocr` (exige `tesseract-ocr` no sistema) |
