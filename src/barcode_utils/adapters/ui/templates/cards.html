@@ -1,0 +1,24 @@
+{% for c in cards %}
+<article class="card {{ 'ok' if c.valido else 'ruim' }}">
+  <header>
+    <span class="badge">{{ c.rotulo }}</span>
+    <span class="estado">{{ 'válido' if c.valido else 'inválido' }}</span>
+    {% if c.paginas %}<small>pág. {{ c.paginas | join(', ') }} · {{ c.fonte }}</small>{% endif %}
+  </header>
+  <dl>
+    {% for nome, valor in c.campos %}
+    <dt>{{ nome }}</dt><dd>{{ valor }}</dd>
+    {% endfor %}
+  </dl>
+  {% if c.issues %}
+  <ul class="issues">
+    {% for i in c.issues %}<li class="{{ i.severity }}"><code>{{ i.code }}</code> {{ i.message }}</li>{% endfor %}
+  </ul>
+  {% endif %}
+  {% for rotulo, texto in c.copiar %}
+  <button type="button" class="copiar" data-copiar="{{ texto }}">{{ rotulo }}</button>
+  {% endfor %}
+</article>
+{% else %}
+<p class="vazio">Nenhum código reconhecido.</p>
+{% endfor %}

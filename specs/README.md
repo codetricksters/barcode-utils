@@ -57,6 +57,8 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | Repositório ECR | `barcode-utils`, sem prefixo de organização |
 | Nome do projeto | `barcode-utils` em tudo: repositório git, pacote de distribuição, import `barcode_utils`, ECR e cluster ECS. Script de linha de comando continua `bd` |
 | Bucket S3 | `barcode-utils-<id-da-conta>-<região>`, montado no Terraform a partir de `aws_caller_identity` e da região (sem valores literais no git) |
+| State do Terraform | No bucket único `barcode-utils-<id-da-conta>-<região>`, chave `barcode-utils/terraform.tfstate`, com versionamento ligado (feito na AWS em 2026-12-16), SSE AES256 e Block Public Access; lock nativo. Nome do bucket via `-backend-config`, fora do git |
+| Infra da fase 4 | `plan` rodado: 19 a criar, 0 a alterar/destruir; `apply` **não** rodado. Host público e prioridade da regra do listener 443 ficam em `terraform.tfvars` (ignorado). `/ui` desligada (`ui_habilitada=false`) até o Cognito (fase 6, T4). Antes do `apply`: publicar imagem no ECR (aplicar o ECR primeiro) e definir o valor do segredo `BD_API_KEYS` |
 | `bd generate` | Argumentos explícitos, `--seed`, texto no stdout, `--imagem` opcional |
 | Biblioteca JWS | `pyjwt[crypto]` |
 | `[all]` | Inclui `pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`; **não** inclui `ocr` (exige `tesseract-ocr` no sistema) |
@@ -76,6 +78,13 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | Golden set, JSON esperado | Também no S3 privado; nenhum dado de leitura no git |
 | Metas do bench | Recall por documento (gate desde a fase 2); p95 por documento ponta a ponta na API, só a partir da fase 4 |
 | Cognito | Será criado neste projeto (fase 6) |
+| API: chaves | `BD_API_KEYS` (CSV); sem chaves configuradas, toda rota `/v1` responde 401. Secrets Manager entra via `secrets` da task do ECS, sem boto3 no app |
+| UI: `/ui/validate` | O "colar e validar" chama `POST /ui/validate` (interno, sem `X-API-Key`), não `/v1/validate`: o navegador não tem a chave da API. Auth da UI fica no ALB (Cognito) |
+| UI: ativação | `BD_UI_ENABLED=false` por padrão, porque a UI não tem auth própria |
+| API: `page` | Índice 0-based, como em `annotated` e `Location.page` |
+| API: códigos de erro | `code` ∈ opcoes_invalidas, recurso_indisponivel (400), chave_invalida (401), limite_excedido (413), tipo_nao_suportado (415), validacao (422), fila_cheia (429), indisponivel (503), timeout (504), erro_interno (500); `type` = `urn:barcode-utils:problem:<code>` |
+| API: fila | Admitidos = `pool_workers + queue_max`; acima disso 429 com `Retry-After`. Kill duro = `deadline_s` + `hard_timeout_margin_s` (5 s) |
+| Worker: `RLIMIT_AS` | Aplicado no initializer com `OPENBLAS_NUM_THREADS=1` (sem isso o OpenBLAS falha em `pthread_create` e o pool trava). Padrão da imagem: `BD_WORKER_MEMORY_MB=2048` (2 workers em 4 GB) |
 
 ## Histórico de pendências: **nenhuma aberta**
 
@@ -113,7 +122,7 @@ Todas as pendências abaixo foram resolvidas e ficam como registro das decisões
 | ~~C1~~ | Limiar de densidade do `cleanup_barcode` | Percentil `P=10` da distribuição de colunas da própria imagem; só muda por PR com evidência no golden set |
 | ~~C2~~ | Cores da anotação por `valid` | Confirmadas como na spec 03 (I-9) |
 | ~~C3~~ | Conteúdo de `[all]` | Confirmado: sem `[ocr]`; `[heic]` sai de `[all]` se a verificação da fase 3 achar GPL/AGPL |
-| ~~C4~~ | Licenças embutidas no `pillow-heif` | Verificadas no PR da fase 3; se houver GPL/AGPL, `[heic]` fica fora de `[all]` e da imagem padrão, instalação explícita com aviso |
+| ~~C4~~ | Licenças embutidas no `pillow-heif` | **Verificado na fase 3 (pillow-heif 1.9.0):** a wheel embute `x265` (GPLv2); `libheif` e `libde265` são LGPLv3. Logo `[heic]` fica fora de `[all]` e da imagem padrão, instalação explícita com aviso no README |
 | ~~C5~~ | Nome da classe base de erros | `BarcodeUtilsError` confirmado |
 | ~~C6~~ | Parâmetro `clock` | Confirmado: keyword-only em `detect`, `detect_bytes`, `parse`, `validate_text` e `Parser.parse` |
 | ~~C7~~ | CNPJ alfanumérico no segmento 6 | Só dígitos; letras geram `Issue` de erro e `valid=False` até existir norma publicada |
@@ -150,3 +159,20 @@ Escolhas de detalhe tomadas na implementação; altere se discordar:
 - Sem o extra `[cv]`, a etapa `cleanup_barcode` é pulada com warning `cleanup_indisponivel`.
 - `bd bench` usa como `kinds` os tipos do gabarito de cada documento; gabaritos ficam em `<imagem>.expected.json` e o manifesto traz `sha256` da imagem e do gabarito.
 - O job `golden` do CI ignora o gate (com aviso) enquanto o bucket não tiver amostras.
+
+## Decisões de implementação da fase 3
+
+Escolhas de detalhe tomadas na implementação; altere se discordar:
+
+- `Detection.locations: list[Location]` (aditivo em `v1`): todas as localizações do mesmo código, a principal (`location`) primeiro. Preenchido sempre que há dedupe (C-1). O modelo normativo da spec 00 só tinha `location`.
+- `Location.source: Source | None` (aditivo em `v1`): origem de cada localização. Sem ele, o hit da camada de texto e o da imagem embutida (ambos sem polígono) seriam indistinguíveis e o dedupe os fundiria em uma localização só.
+- Hit de imagem embutida em PDF não tem `polygon`: as coordenadas são da imagem, não da página. Hit de render traz `polygon` e `dpi` do render em que foi lido.
+- Dedupe usa `(kind, canônico)`, com `codigo_barras` para boletos, `chave` para chave e `url` para QR de DF-e. Uma ocorrência válida substitui uma inválida do mesmo código.
+- Boleto híbrido (C-2): só boleto **bancário** + PIX válidos. `consistent` compara `valor` do boleto com a tag 54; sem valor no PIX, `None`. A comparação de nome do recebedor com o beneficiário não existe: o modelo do boleto não guarda o beneficiário.
+- Escalonamento de PDF: 200 e 300 DPI (leitura global), depois as etapas da imagem (LocalAverage, ROI, cleanup) sobre o render de 200 DPI. Em `exhaustive`, a página não escala se já tem hit.
+- Escalonamento profundo de PDF: se a maior imagem embutida (≥ 50% da largura da página) tem DPI nativo < 250 (scan de baixa resolução), o escalonamento acrescenta render a 400 DPI e a etapa `quadrantes_1_5x` (4 quadrantes com sobreposição, 1,5x, autocontraste e blur, sobre o render de 300 DPI). PDFs vetoriais e scans nítidos não pagam esse custo. Medido em 1.149 PDFs reais (`exhaustive`): mesmos resultados, p50 0,5 s, p95 1,85 s, máx 2,6 s (antes 0,76 s e 1,3 s). Limite conhecido: ITF a ~1 px/módulo (imagem embutida de ~57 DPI) não é legível pelo zxing.
+- Camada de texto: só hit com DV válido; BR Code quebrado em linhas é remontado testando as duas junções (com e sem espaço) em cada quebra, até 8 quebras, e validado pelo CRC.
+- `escalate=False` em PDF executa texto, imagens embutidas e render a 130 DPI.
+- `[heic]` fora de `[all]`: a wheel do `pillow-heif` 1.9.0 embute `x265` (GPLv2); regra do RNF-4 aplicada (ver C4).
+- `bd bench --sinteticos-pdf N`: PDFs sintéticos (texto, imagem, texto + imagem, boleto na última página, imagem borrada). O bench compara também pela forma canônica, porque o hit de texto traz a linha digitável como `raw`.
+- Anotação de hit de texto (PDF-2): o modelo mantém `polygon=None`; `annotate` localiza a caixa dos caracteres no textpage ao desenhar (busca só alfanumérica; em várias linhas, caixa envolvente).

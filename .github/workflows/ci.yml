@@ -30,7 +30,32 @@ jobs:
       - name: Pytest
         run: uv run pytest
       - name: Recall em imagens sintéticas (meta >= 90%)
-        run: uv run bd bench --sinteticos 48 --seed 1 --min-recall 0.9
+        run: uv run bd bench --sinteticos 48 --sinteticos-pdf 50 --seed 1 --min-recall 0.9
+
+  smoke-docker:
+    # Spec 05, seção 8: build, run (não-root, FS read-only), /healthz e POST /v1/detect.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Build
+        run: docker build -t barcode-utils:ci .
+      - name: Subir o container
+        run: |
+          docker run -d --name bd --read-only --tmpfs /tmp --cpus 2 --memory 4g \
+            -e BD_API_KEYS=ci-key -p 8000:8000 barcode-utils:ci
+      - name: Smoke
+        run: |
+          for i in $(seq 1 30); do curl -sf localhost:8000/healthz && break || sleep 1; done
+          uv run --frozen --all-extras python -c "from barcode_utils.synthetic import gerar_amostra; open('s.jpg','wb').write(gerar_amostra(1).data)"
+          test "$(docker exec bd id -u)" = "10001"
+          curl -sf -H "X-API-Key: ci-key" -F file=@s.jpg localhost:8000/v1/detect | grep -q '"valid":true'
+      - name: Logs em caso de falha
+        if: failure()
+        run: docker logs bd
 
   golden:
     # Só onde há acesso ao bucket: push em main e PRs do próprio repositório (não forks).
@@ -61,4 +86,4 @@ jobs:
             exit 0
           fi
           uv sync --frozen --all-extras
-          uv run bd bench --dir golden-data --manifest tests/golden/manifest.json --min-recall 0.9
+          uv run bd bench --dir golden-data --manifesto tests/golden/manifest.json --min-recall 0.9

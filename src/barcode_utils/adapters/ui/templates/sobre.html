@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block corpo %}
+<h1>Sobre e limites</h1>
+<p>barcode-utils versão <strong>{{ versao }}</strong>.</p>
+<table>
+  <tbody>
+  {% for nome, valor in limites.items() %}<tr><th scope="row">{{ nome }}</th><td>{{ valor }}</td></tr>{% endfor %}
+  </tbody>
+</table>
+<p>Privacidade: nenhum arquivo enviado é guardado; os resultados existem apenas na resposta.</p>
+{% endblock %}

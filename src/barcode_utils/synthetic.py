@@ -124,3 +124,101 @@ def gerar_conjunto(quantidade: int, seed: int = 0) -> list[Amostra]:
         gerar_amostra(seed * 100_000 + i, AUMENTACOES[i % len(AUMENTACOES)])
         for i in range(quantidade)
     ]
+
+
+PdfVariante = Literal["texto", "imagem", "texto_e_imagem", "ultima_pagina", "imagem_ruim"]
+VARIANTES_PDF: tuple[PdfVariante, ...] = (
+    "texto",
+    "imagem",
+    "texto_e_imagem",
+    "ultima_pagina",
+    "imagem_ruim",
+)
+
+
+def _pdf(paginas: list[tuple[list[str], Image.Image | None]]) -> bytes:
+    """PDF mínimo montado à mão: texto Helvetica e/ou uma imagem em tons de cinza por página."""
+    import zlib
+
+    corpo: dict[int, bytes] = {}
+    kids: list[int] = []
+    proximo = 4
+    for linhas, imagem in paginas:
+        pag, cont = proximo, proximo + 1
+        proximo += 2
+        xobj = b""
+        desenho = b""
+        if imagem is not None:
+            n_img = proximo
+            proximo += 1
+            dados = zlib.compress(imagem.tobytes())
+            corpo[n_img] = (
+                b"<< /Type /XObject /Subtype /Image /Width %d /Height %d "
+                b"/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode "
+                b"/Length %d >>\nstream\n"
+                % (imagem.width, imagem.height, len(dados))
+                + dados
+                + b"\nendstream"
+            )
+            xobj = b"/XObject << /Im0 %d 0 R >>" % n_img
+            desenho = b"q %f 0 0 %f 0 0 cm /Im0 Do Q\n" % (595.0, 842.0)
+        texto = b"BT /F1 9 Tf 20 810 Td 11 TL\n"
+        for linha in linhas:
+            texto += b"(" + linha.encode("latin-1") + b") Tj T*\n"
+        texto += b"ET\n"
+        fluxo = desenho + texto
+        corpo[cont] = b"<< /Length %d >>\nstream\n" % len(fluxo) + fluxo + b"endstream"
+        corpo[pag] = (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents %d 0 R "
+            b"/Resources << /Font << /F1 3 0 R >> %s >> >>" % (cont, xobj)
+        )
+        kids.append(pag)
+    corpo[1] = b"<< /Type /Catalog /Pages 2 0 R >>"
+    refs = b" ".join(b"%d 0 R" % k for k in kids)
+    corpo[2] = b"<< /Type /Pages /Kids [%s] /Count %d >>" % (refs, len(kids))
+    corpo[3] = b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+    saida = b"%PDF-1.4\n"
+    offsets: dict[int, int] = {}
+    for n in sorted(corpo):
+        offsets[n] = len(saida)
+        saida += b"%d 0 obj\n" % n + corpo[n] + b"\nendobj\n"
+    xref = len(saida)
+    total = max(corpo) + 1
+    saida += b"xref\n0 %d\n0000000000 65535 f \n" % total
+    for n in range(1, total):
+        saida += b"%010d 00000 n \n" % offsets[n]
+    saida += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (total, xref)
+    return saida
+
+
+def gerar_amostra_pdf(seed: int, variante: PdfVariante = "texto") -> Amostra:
+    """PDF sintético com boleto e PIX; o gabarito vale para qualquer variante."""
+    from barcode_utils.parsers.boleto.bancario import barras_para_linha, formatar_linha
+
+    rng = random.Random(seed)
+    pagina, esperado = _pagina(rng, com_chave=False)
+    barras = str(esperado[0]["raw"])
+    pix = str(esperado[1]["raw"])
+    quebrado = [pix[i : i + 70] for i in range(0, len(pix), 70)]  # PDF real quebra a linha
+    texto = [formatar_linha(barras_para_linha(barras)), *quebrado]
+    if variante == "imagem_ruim":
+        pagina = _aumentar(pagina, "blur", rng)
+    imagem = pagina.resize((1240, 1754))
+    paginas: list[tuple[list[str], Image.Image | None]]
+    if variante == "texto":
+        paginas = [(texto, None)]
+    elif variante == "texto_e_imagem":
+        paginas = [(texto, imagem)]
+    elif variante == "ultima_pagina":
+        paginas = [(["capa"], None), (["detalhes"], None), (texto, None)]
+    else:
+        paginas = [([], imagem)]
+    return Amostra(f"sintetico-pdf-{seed:05d}-{variante}.pdf", _pdf(paginas), esperado)
+
+
+def gerar_conjunto_pdf(quantidade: int, seed: int = 0) -> list[Amostra]:
+    """Conjunto reprodutível de PDFs, alternando as variantes."""
+    return [
+        gerar_amostra_pdf(seed * 100_000 + i, VARIANTES_PDF[i % len(VARIANTES_PDF)])
+        for i in range(quantidade)
+    ]

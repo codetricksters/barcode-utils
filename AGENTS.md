@@ -6,7 +6,7 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 
 `barcode-utils` detecta, valida e extrai dados de boleto (bancário e convênio), PIX (BR Code) e NF-e/NFC-e/NF3e/CT-e em imagem ou PDF. Entrega: biblioteca Python, CLI `bd`, API FastAPI, UI web (Jinja + HTMX), imagem Docker no ECR rodando em ECS Fargate atrás de um ALB.
 
-**Estado atual: fase 2 (detecção em imagem).** Implementados: parsers (fase 1), `detect`, `detect_bytes`, `annotate`, cascata zxing-cpp com deadline, `bd detect`, `bd bench` e imagens sintéticas. PDF chega na fase 3; API e UI nas fases 4 e 6. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
+**Estado atual: fase 3 (PDF, dedupe e correlação) com T9/T10 parciais; fase 4 (API, Docker) iniciada.** Implementados: parsers (fase 1), detecção em imagem (fase 2), PDF com cascata texto → imagens embutidas → render → escalonamento, dedupe com `locations`, boleto híbrido, status de vencimento, `bd bench` com PDFs sintéticos. API `/v1` em `adapters/api/` e `Dockerfile` implementados (fase 4); UI na fase 6. Tasks: `specs/04-fase3-tasks.md` e `specs/05-fase4-tasks.md`. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
 
 **Stack:** Python 3.12, uv, Pydantic v2, zxing-cpp, Pillow, NumPy, Typer; extras opcionais por área (`pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr`). Ferramentas: ruff, `mypy --strict`, pytest, hypothesis, pytest-benchmark. CI no GitHub Actions.
 
@@ -18,7 +18,7 @@ src/barcode_utils/
   config.py  generate.py  synthetic.py  bench.py  detect.py  pipeline.py  correlate.py
   parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/ (sniff, image)
   decoders/ (zxing, preprocess)  render/ (annotate)  actions/
-  adapters/ (cli.py; api/ e ui/ nas fases 4 e 6)
+  adapters/ (cli.py; api/ com app, executor, worker, settings, problemas, observabilidade; ui/ na fase 6)
 tools/        gerar_banks_csv.py, gerar_manifesto.py (manuais)
 tests/golden/ só README e manifest.json (imagens e gabaritos ficam no S3 privado)
 tests/        specs/        .github/workflows/ci.yml
@@ -43,8 +43,10 @@ uv run bd --version                        # roda a CLI
 uv run bd validate "<linha ou copia-e-cola>"  # saída 0 válido, 1 nada válido, 3 erro de entrada
 uv run bd generate boleto|pix|chave --seed 1  # códigos sintéticos válidos
 uv run bd detect img.jpg --annotate-to out/    # saída 0 se houver detecção válida, 1 não, 3 erro
-uv run bd bench --sinteticos 48                # recall por documento; falha se < 90%
+uv run bd bench --sinteticos 48 --sinteticos-pdf 50  # recall por documento; falha se < 90%
 uv run ruff check . && uv run ruff format --check .
+uv run uvicorn barcode_utils.adapters.api.app:create_app --factory  # API (BD_API_KEYS=...)
+docker build -t barcode-utils:dev .        # imagem (spec 05, seção 6)
 uv run mypy src                            # strict
 uv run pytest                              # com cobertura
 uv lock --check                            # lock em dia

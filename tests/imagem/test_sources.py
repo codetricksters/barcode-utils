@@ -57,8 +57,8 @@ def test_imagem_corrompida_vira_input_error() -> None:
         abrir(b"\x89PNG\r\n\x1a\n" + b"lixo", PNG, max_pixels=10**6)
 
 
-def test_pdf_nao_suportado_na_fase_2() -> None:
-    with pytest.raises(InputError, match="fase 3"):
+def test_pdf_ilegivel_e_erro_de_entrada() -> None:
+    with pytest.raises(InputError):
         abrir(b"%PDF-1.4", PDF, max_pixels=10**6)
 
 
@@ -79,3 +79,33 @@ def test_exif_orientation_e_aplicada() -> None:
     dados = _bytes(img, "JPEG", exif=exif)
     pagina = abrir(dados, JPEG, max_pixels=10**6).pagina(0)
     assert pagina.size == (20, 60)
+
+
+def test_tiff_com_mais_frames_que_max_pages_trunca_com_warning() -> None:
+    from barcode_utils import DetectOptions, detect_bytes
+
+    quadros = [Image.new("L", (40, 30), 255) for _ in range(6)]
+    dados = _bytes(quadros[0], "TIFF", save_all=True, append_images=quadros[1:])
+    r = detect_bytes(dados, options=DetectOptions(max_pages=3))
+    assert r.pages == 6
+    assert any(w.code == "max_pages_excedido" for w in r.warnings)
+
+
+def test_heic_passa_pelas_mesmas_travas_e_detecta() -> None:
+    import pillow_heif
+    from tests.imagem.helpers import CLOCK, boleto_valido, codigo, pagina_com
+
+    from barcode_utils import DetectOptions, detect_bytes
+
+    pillow_heif.register_heif_opener()
+    barras = boleto_valido(7)
+    pagina = pagina_com(
+        (codigo(barras, __import__("zxingcpp").BarcodeFormat.ITF, 2), (60, 300)),
+        tamanho=(1240, 700),
+    )
+    dados = _bytes(pagina, "HEIF", quality=95)
+    assert sniff(dados) == "image/heic"
+    r = detect_bytes(dados, clock=CLOCK)
+    assert [d.raw for d in r.detections if d.valid] == [barras]
+    with pytest.raises(LimitExceeded):
+        detect_bytes(dados, options=DetectOptions(max_pixels=1000), clock=CLOCK)

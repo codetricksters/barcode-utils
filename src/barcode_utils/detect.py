@@ -7,6 +7,7 @@ from pathlib import Path
 
 from barcode_utils.clock import Clock, resolve_clock
 from barcode_utils.config import DetectOptions
+from barcode_utils.correlate import correlacionar, deduplicar
 from barcode_utils.errors import InputError
 from barcode_utils.models import Detection, DetectionResult, Issue
 from barcode_utils.pipeline import executar
@@ -47,11 +48,13 @@ def detect_bytes(
                 severity="warning",
             )
         )
+    deteccoes = deduplicar(execucao.deteccoes)
     resultado = DetectionResult(
         file_sha256=hashlib.sha256(data).hexdigest(),
         media_type=tipo,
         pages=fonte.paginas,
-        detections=execucao.deteccoes,
+        detections=deteccoes,
+        correlations=correlacionar(deteccoes),
         timings_ms=timings,
         warnings=warnings,
     )

@@ -10,12 +10,13 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 
 from barcode_utils.config import DetectOptions
+from barcode_utils.correlate import canonico
 from barcode_utils.detect import detect_bytes
 from barcode_utils.errors import BarcodeUtilsError, InputError
 from barcode_utils.models import Kind
 from barcode_utils.synthetic import Amostra
 
-EXTENSOES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic"}
+EXTENSOES = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".webp", ".heic", ".pdf"}
 SUFIXO_ESPERADO = ".expected.json"
 
 
@@ -100,7 +101,8 @@ def executar(amostras: list[Amostra], options: DetectOptions | None = None) -> R
         except BarcodeUtilsError:
             relatorio.falhas.append(amostra.nome)
             continue
-        achados = {(d.kind, d.raw, d.valid) for d in resultado.detections}
+        # hits de texto trazem a linha digitável; o gabarito guarda o código de barras
+        achados = {(d.kind, r, d.valid) for d in resultado.detections for r in (d.raw, canonico(d))}
         if all((e.kind, e.raw, e.valid) in achados for e in esperado):
             relatorio.acertos += 1
         else:

@@ -33,3 +33,7 @@ dist/
 tests/golden/*
 !tests/golden/manifest.json
 !tests/golden/README.md
+
+# Terraform: valores da conta ficam fora do git
+*.tfvars
+*.tfvars.json

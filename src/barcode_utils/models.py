@@ -71,6 +71,7 @@ class Location(_Model):
     page: int
     polygon: list[tuple[int, int]] | None = None  # None em hits da camada de texto
     dpi: int | None = None
+    source: Source | None = None  # origem desta localização (aditivo em v1; spec 04, C-1)
 
 
 class Issue(_Model):
@@ -173,11 +174,13 @@ class Detection(_Model):
     symbology: Symbology
     source: Source
     raw: str
-    location: Location
+    location: Location  # localização principal (a primeira encontrada)
     kind: Kind
     valid: bool
     data: ParsedData | None
     issues: list[Issue] = Field(default_factory=list)
+    # Todas as localizações do mesmo código (spec 04, C-1), a principal primeiro. Aditivo em v1.
+    locations: list[Location] = Field(default_factory=list)
 
 
 class Correlation(_Model):

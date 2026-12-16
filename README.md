@@ -32,7 +32,9 @@ uv add "barcode-utils @ git+https://github.com/codetricksters/barcode-utils@v0.1
 # com extras: barcode-utils[pdf,api] @ git+...
 ```
 
-Extras: `pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr` e `all` (sem `ocr`, que exige `tesseract-ocr` no sistema).
+Extras: `pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr` e `all`. O `all` **não** inclui `ocr` (exige `tesseract-ocr` no sistema) nem `heic`.
+
+> **Aviso de licença (`[heic]`):** a wheel do `pillow-heif` embute o `x265`, sob **GPLv2** (`libheif` e `libde265` são LGPLv3). Por isso `heic` é instalação explícita (`pip install "barcode-utils[heic]"`) e fica fora do `all` e da imagem padrão. Quem instala assume as obrigações dessas licenças; o núcleo continua Apache-2.0.
 
 ## Desenvolvimento
 

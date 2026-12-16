@@ -29,7 +29,7 @@ from barcode_utils.models import Detection, DetectionResult, Kind
 from barcode_utils.parsers.boleto.arrecadacao import formatar_linha as formatar_linha_arrec
 from barcode_utils.parsers.boleto.bancario import formatar_linha as formatar_linha_banc
 from barcode_utils.render.annotate import annotate
-from barcode_utils.synthetic import gerar_conjunto
+from barcode_utils.synthetic import gerar_conjunto, gerar_conjunto_pdf
 
 app = typer.Typer(help="barcode-utils: boleto, PIX e DF-e em imagem ou PDF.", no_args_is_help=True)
 generate_app = typer.Typer(help="Gera códigos válidos para teste.", no_args_is_help=True)
@@ -275,6 +275,7 @@ def bench_cmd(
     pasta: Annotated[Path | None, typer.Option("--dir", help="Golden set local.")] = None,
     manifesto: Annotated[Path | None, typer.Option(help="Manifesto com sha256.")] = None,
     sinteticos: Annotated[int, typer.Option(help="Quantidade de imagens sintéticas.")] = 0,
+    sinteticos_pdf: Annotated[int, typer.Option(help="Quantidade de PDFs sintéticos.")] = 0,
     seed: Annotated[int, typer.Option()] = 0,
     min_recall: Annotated[float, typer.Option(min=0.0, max=1.0)] = 0.9,
 ) -> None:
@@ -284,8 +285,10 @@ def bench_cmd(
         amostras += bench_mod.carregar_diretorio(pasta, manifesto)
     if sinteticos:
         amostras += gerar_conjunto(sinteticos, seed)
+    if sinteticos_pdf:
+        amostras += gerar_conjunto_pdf(sinteticos_pdf, seed)
     if not amostras:
-        raise InputError("Nada a medir: use --dir e/ou --sinteticos N")
+        raise InputError("Nada a medir: use --dir, --sinteticos N e/ou --sinteticos-pdf N")
     relatorio = bench_mod.executar(amostras)
     typer.echo(json.dumps(relatorio.resumo(), indent=2, ensure_ascii=False))
     if relatorio.recall < min_recall:
