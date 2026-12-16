@@ -37,11 +37,11 @@ def detectar(data: bytes, opcoes: dict[str, Any], paginas_anotar: str) -> dict[s
     resultado = detect_bytes(data, None, DetectOptions(**opcoes))
     anotadas: dict[int, str] | None = None
     if paginas_anotar == "inline":
-        anotadas = _anotar_paginas(data, resultado)
+        anotadas = _anotar_paginas(data, resultado, opcoes["max_pixels"])
     return {"resultado": resultado.model_dump(mode="json"), "anotadas": anotadas}
 
 
-def _anotar_paginas(data: bytes, resultado: DetectionResult) -> dict[int, str]:
+def _anotar_paginas(data: bytes, resultado: DetectionResult, max_pixels: int) -> dict[int, str]:
     paginas = sorted(
         {loc.page for d in resultado.detections for loc in (d.locations or [d.location])}
     )
@@ -52,7 +52,7 @@ def _anotar_paginas(data: bytes, resultado: DetectionResult) -> dict[int, str]:
         tmp.flush()
         for pagina in paginas:
             buf = io.BytesIO()
-            annotate(tmp.name, resultado, pagina).save(buf, format="PNG")
+            annotate(tmp.name, resultado, pagina, max_pixels=max_pixels).save(buf, format="PNG")
             saida[pagina] = base64.b64encode(buf.getvalue()).decode("ascii")
     return saida
 
@@ -60,11 +60,13 @@ def _anotar_paginas(data: bytes, resultado: DetectionResult) -> dict[int, str]:
 def anotar(data: bytes, opcoes: dict[str, Any], pagina: int) -> bytes:
     """PNG da página `pagina` (0-based) com as detecções (S-3)."""
     resultado = detect_bytes(data, None, DetectOptions(**opcoes))
-    if not 0 <= pagina < max(resultado.pages, 1):
+    if not 0 <= pagina < min(max(resultado.pages, 1), opcoes["max_pages"]):
         raise IndexError(pagina)
     with tempfile.NamedTemporaryFile(suffix=".bin") as tmp:
         tmp.write(data)
         tmp.flush()
         buf = io.BytesIO()
-        annotate(tmp.name, resultado, pagina).save(buf, format="PNG")
+        annotate(tmp.name, resultado, pagina, max_pixels=opcoes["max_pixels"]).save(
+            buf, format="PNG"
+        )
     return buf.getvalue()

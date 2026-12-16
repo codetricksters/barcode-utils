@@ -63,6 +63,8 @@ def annotate(
     image_or_path: Image.Image | str | Path,
     result: DetectionResult,
     page: int = 0,
+    *,
+    max_pixels: int | None = None,
 ) -> Image.Image:
     """Devolve uma cópia RGB da página com caixa, polígono e rótulo de cada detecção.
 
@@ -78,7 +80,9 @@ def annotate(
             data = caminho.read_bytes()
         except OSError as e:
             raise InputError(f"Não foi possível ler {caminho}: {e}") from e
-        fonte_img = abrir(data, exigir_tipo(data), max_pixels=DetectOptions().max_pixels)
+        fonte_img = abrir(
+            data, exigir_tipo(data), max_pixels=max_pixels or DetectOptions().max_pixels
+        )
         if isinstance(fonte_img, FontePdf):
             pdf = fonte_img
             dpi_base = fonte_img.dpi_efetivo(page, DPI_BASE)

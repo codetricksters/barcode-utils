@@ -261,3 +261,22 @@ def test_429_fila_cheia_com_retry_after() -> None:
     rejeitada = next(r for r in respostas if r.status_code == 429)
     problema(rejeitada, 429, "fila_cheia")
     assert rejeitada.headers["Retry-After"]
+
+
+def test_413_corpo_chunked_sem_content_length() -> None:
+    async def corpo() -> Any:
+        cab = b'--b\r\nContent-Disposition: form-data; name="file"; filename="a.jpg"\r\n\r\n'
+        yield cab + b"\xff\xd8\xff"
+        for _ in range(3):
+            yield b"0" * 1_000_000
+        yield b"\r\n--b--\r\n"
+
+    async def t(c: httpx.AsyncClient) -> None:
+        r = await c.post(
+            "/v1/detect",
+            headers={**H, "Content-Type": "multipart/form-data; boundary=b"},
+            content=corpo(),
+        )
+        problema(r, 413, "limite_excedido")
+
+    rodar(t, max_upload_mb=1)

@@ -118,12 +118,28 @@ def create_app(
         return {"version": __version__, "schema_version": "1"}
 
     # --- leitura do upload e opções --------------------------------------------------------
+    def _com_limite(request: Request, maximo: int) -> Request:
+        """Conta os bytes do corpo bruto (inclusive chunked) antes de qualquer parsing/spool."""
+        recebido = 0
+
+        async def receive() -> Any:
+            nonlocal recebido
+            msg = await request.receive()
+            recebido += len(msg.get("body", b""))
+            if recebido > maximo:
+                metricas.rejeicao("tamanho")
+                raise ProblemaHttp(Codigo.LIMITE_EXCEDIDO, f"Upload acima de {s.max_upload_mb} MB.")
+            return msg
+
+        return Request(request.scope, receive)
+
     async def ler_entrada(request: Request) -> tuple[bytes, dict[str, Any]]:
         limite = s.max_upload_mb * _BLOCO
         tamanho = request.headers.get("content-length")
         if tamanho is not None and tamanho.isdigit() and int(tamanho) > limite + _BLOCO:
             metricas.rejeicao("tamanho")
             raise ProblemaHttp(Codigo.LIMITE_EXCEDIDO, f"Upload acima de {s.max_upload_mb} MB.")
+        request = _com_limite(request, limite + _BLOCO)
         tipo = request.headers.get("content-type", "").split(";")[0].strip().lower()
         if tipo == "application/json":
             corpo = await request.json()
