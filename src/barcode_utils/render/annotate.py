@@ -56,7 +56,27 @@ def _desenhar(
     draw.rectangle((esquerda, topo, direita, base), outline=cores["caixa"], width=ESPESSURA_CAIXA)
     ampliado = _ampliar(pontos, AMPLIACAO_POLIGONO)
     draw.line([*ampliado, ampliado[0]], fill=cores["poligono"], width=ESPESSURA_POLIGONO)
-    draw.text((esquerda, base + DESLOCAMENTO_ROTULO), d.raw, fill=cores["rotulo"], font=fonte)
+    _escrever_rotulo(draw, d.raw, esquerda, topo, base, cores["rotulo"], fonte)
+
+
+def _escrever_rotulo(
+    draw: ImageDraw.ImageDraw,
+    texto: str,
+    esquerda: float,
+    topo: float,
+    base: float,
+    cor: tuple[int, int, int],
+    fonte: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+) -> None:
+    """Rótulo logo abaixo da caixa; sem espaço embaixo, logo acima; sempre dentro da imagem."""
+    largura_img, altura_img = draw.im.size
+    x0, y0, x1, y1 = draw.textbbox((0, 0), texto, font=fonte)
+    largura, altura = x1 - x0, y1 - y0
+    x = max(0.0, min(esquerda, largura_img - largura - x0))
+    y = base + DESLOCAMENTO_ROTULO - y0  # compensa o recuo superior da fonte
+    if y + y0 + altura > altura_img:
+        y = topo - DESLOCAMENTO_ROTULO - altura - y0
+    draw.text((x, y), texto, fill=cor, font=fonte)
 
 
 def annotate(
