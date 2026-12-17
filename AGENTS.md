@@ -6,7 +6,7 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 
 `barcode-utils` detecta, valida e extrai dados de boleto (bancário e convênio), PIX (BR Code) e NF-e/NFC-e/NF3e/CT-e em imagem ou PDF. Entrega: biblioteca Python, CLI `bd`, API FastAPI, UI web (Jinja + HTMX), imagem Docker no ECR rodando em ECS Fargate atrás de um ALB.
 
-**Estado atual: fase 3 (PDF, dedupe e correlação) com T9/T10 parciais; fase 4 (API, Docker) iniciada.** Implementados: parsers (fase 1), detecção em imagem (fase 2), PDF com cascata texto → imagens embutidas → render → escalonamento, dedupe com `locations`, boleto híbrido, status de vencimento, `bd bench` com PDFs sintéticos. API `/v1` em `adapters/api/` e `Dockerfile` implementados (fase 4); UI na fase 6. Tasks: `specs/04-fase3-tasks.md` e `specs/05-fase4-tasks.md`. Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
+**Estado atual: fase 3 (PDF, dedupe e correlação) com T9/T10 parciais; fase 4 (API, Docker) iniciada.** Implementados: parsers (fase 1), detecção em imagem (fase 2), PDF com cascata texto → imagens embutidas → render → escalonamento, dedupe com `locations`, boleto híbrido, status de vencimento, `bd bench` com PDFs sintéticos. API `/v1` em `adapters/api/` e `Dockerfile` implementados (fase 4); UI na fase 6; ações (callbacks `on_valid`, `DetectionEvent`, Redis Streams, `--publish`) na fase 5, sem o Redis de produção. Tasks: `specs/04-fase3-tasks.md`, `specs/05-fase4-tasks.md`, `specs/06-fase5-tasks.md` e `specs/08-fase7-tasks.md` (batch local e S3 prontos; falta o Terraform do bucket). Fonte de verdade: `specs/` (`specs/README.md` tem o índice e todas as decisões já confirmadas).
 
 **Stack:** Python 3.12, uv, Pydantic v2, zxing-cpp, Pillow, NumPy, Typer; extras opcionais por área (`pdf`, `cv`, `api`, `redis`, `s3`, `heic`, `client`, `pix`, `ocr`). Ferramentas: ruff, `mypy --strict`, pytest, hypothesis, pytest-benchmark. CI no GitHub Actions.
 
@@ -17,8 +17,8 @@ src/barcode_utils/
   __init__.py (API pública)  api.py (parse, validate_text)  models.py  errors.py  clock.py
   config.py  generate.py  synthetic.py  bench.py  detect.py  pipeline.py  correlate.py
   parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/ (sniff, image)
-  decoders/ (zxing, preprocess)  render/ (annotate)  actions/
-  adapters/ (cli.py; api/ com app, executor, worker, settings, problemas, observabilidade; ui/ na fase 6)
+  decoders/ (zxing, preprocess)  render/ (annotate)  actions/ (events, redis_streams)
+  adapters/ (cli.py; batch.py; s3.py; api/ com app, executor, worker, settings, problemas, observabilidade; ui/ na fase 6)
 tools/        gerar_banks_csv.py, gerar_manifesto.py (manuais)
 tests/golden/ só README e manifest.json (imagens e gabaritos ficam no S3 privado)
 tests/        specs/        .github/workflows/ci.yml
@@ -43,6 +43,9 @@ uv run bd --version                        # roda a CLI
 uv run bd validate "<linha ou copia-e-cola>"  # saída 0 válido, 1 nada válido, 3 erro de entrada
 uv run bd generate boleto|pix|chave --seed 1  # códigos sintéticos válidos
 uv run bd detect img.jpg --annotate-to out/    # saída 0 se houver detecção válida, 1 não, 3 erro
+docker compose up -d valkey               # Redis de dev; BD_TEST_REDIS_URL=redis://localhost:6379/0 liga os testes reais
+uv run bd detect img.jpg --publish --redis-url redis://localhost:6379/0  # publica em barcode.detections
+uv run bd batch pasta/ --out r.jsonl --workers 4 --resume  # lote; SRC pode ser s3://bucket/prefixo
 uv run bd bench --sinteticos 48 --sinteticos-pdf 50  # recall por documento; falha se < 90%
 uv run ruff check . && uv run ruff format --check .
 uv run uvicorn barcode_utils.adapters.api.app:create_app --factory  # API (BD_API_KEYS=...)

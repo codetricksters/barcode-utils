@@ -70,3 +70,27 @@ def anotar(data: bytes, opcoes: dict[str, Any], pagina: int) -> bytes:
             buf, format="PNG"
         )
     return buf.getvalue()
+
+
+def processar(data: bytes, opcoes: dict[str, Any], anotar: bool) -> dict[str, Any]:
+    """Lote (spec 08, BT-3): detecta e, se `anotar`, devolve um PNG por página com hit.
+
+    Devolve `{"resultado": <JSON>, "pngs": {pagina: bytes}}` (picklable); quem grava os PNGs
+    (pasta local ou S3) é o processo pai.
+    """
+    resultado = detect_bytes(data, None, DetectOptions(**opcoes))
+    pngs: dict[int, bytes] = {}
+    if anotar and resultado.detections:
+        paginas = sorted(
+            {loc.page for d in resultado.detections for loc in (d.locations or [d.location])}
+        )
+        with tempfile.NamedTemporaryFile(suffix=".bin") as tmp:
+            tmp.write(data)
+            tmp.flush()
+            for pagina in paginas:
+                buf = io.BytesIO()
+                annotate(tmp.name, resultado, pagina, max_pixels=opcoes["max_pixels"]).save(
+                    buf, format="PNG"
+                )
+                pngs[pagina] = buf.getvalue()
+    return {"resultado": resultado.model_dump_json(), "pngs": pngs}

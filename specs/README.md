@@ -176,3 +176,30 @@ Escolhas de detalhe tomadas na implementação; altere se discordar:
 - `[heic]` fora de `[all]`: a wheel do `pillow-heif` 1.9.0 embute `x265` (GPLv2); regra do RNF-4 aplicada (ver C4).
 - `bd bench --sinteticos-pdf N`: PDFs sintéticos (texto, imagem, texto + imagem, boleto na última página, imagem borrada). O bench compara também pela forma canônica, porque o hit de texto traz a linha digitável como `raw`.
 - Anotação de hit de texto (PDF-2): o modelo mantém `polygon=None`; `annotate` localiza a caixa dos caracteres no textpage ao desenhar (busca só alfanumérica; em várias linhas, caixa envolvente).
+
+## Decisões de implementação da fase 5
+
+Escolhas de detalhe tomadas na implementação; altere se discordar:
+
+- Nome do stream: `barcode.detections` (spec 00, seção 6, e spec 06, AC-3). O padrão antigo `barcode-utils:events` em `Settings.events_stream` foi corrigido.
+- `DetectionEvent` está em `models.py` (público, em `__all__`); `EventPublisher` e `PublishError` também. `published_at` é `AwareDatetime` em UTC.
+- Cada entrada do stream tem dois campos: `event` (JSON do `DetectionEvent`) e `idempotency_key` (o mesmo valor do evento, para o consumidor deduplicar sem decodificar).
+- Só detecções com `valid=True` geram evento; um evento por `idempotency_key`, mesmo que o código apareça em várias localizações ou páginas.
+- Exceção em callback vira warning `callback_falhou`; falha de publish vira `publish_falhou`. A mensagem do warning traz só o `id` da detecção e o **tipo** da exceção, nunca o texto (que pode conter código ou chave PIX).
+- Na API o evento é publicado no processo do servidor, depois do worker (o worker não conhece o Redis), numa thread (`asyncio.to_thread`), com o `request_id` da requisição. `publish=true` sem `BD_REDIS_URL` responde 400 `recurso_indisponivel`.
+- `/readyz` com Redis configurado devolve `"redis": "ok"|"indisponivel"`, mas **continua 200**: Redis fora do ar não pode tirar a API do ALB, já que a spec manda a detecção seguir com warning (AC-5, critério de aceite). Se preferir que `indisponivel` vire 503, é uma linha em `app.py`.
+- CLI: `bd detect --publish` lê `--redis-url`/`BD_REDIS_URL` e `--stream`/`BD_EVENTS_STREAM`; sem URL sai com 3. Timeout de socket de 2 s no publisher.
+- Dev e CI: `compose.yaml` com Valkey (`appendfsync everysec`) e service container no job `qualidade`; os testes contra Valkey real rodam quando `BD_TEST_REDIS_URL` está definida. Sem TLS nem senha em dev; produção exige ambos (AC-7, T7, ainda não feita).
+
+## Decisões de implementação da fase 7 (batch local)
+
+- `bd batch SRC --out FILE.jsonl` usa `pebble.ProcessPool` com o mesmo initializer (`RLIMIT_AS`) da API; janela de `2 × workers` tarefas em voo, timeout de kill = `deadline_s + 5 s`. O processo pai lê os bytes, calcula o sha256 e decide pular.
+- Uma linha por arquivo: `{"arquivo", ...DetectionResult}`. Falha vira `{"arquivo", "file_sha256"?, "erro": {"code", "message"}}` com códigos da API (`tipo_nao_suportado`, `timeout`, `limite_excedido`, `validacao`, `indisponivel`, `erro_interno`); mensagens nunca incluem conteúdo do arquivo.
+- `--resume` abre a saída em append e pula sha256 de linhas **sem** `erro`; falhas são refeitas; linha final cortada é ignorada. Sem `--resume` a saída é sobrescrita. Mesmo conteúdo em dois caminhos é processado uma vez (o segundo conta como pulado e não gera linha).
+- Listagem ordenada por `--glob` (padrão `**/*`), só arquivos regulares; links simbólicos são ignorados.
+- Saída 0 se houve detecção válida, 1 se não (nada processado e nada pulado), 3 se SRC não é pasta ou `--publish` sem URL. Resumo (contagens) vai para stderr.
+- `--annotate-to DIR` grava `{stem}_{sha8}[_pN].png` dentro do worker. `--publish` publica no processo pai. Com `--annotate-to s3://bucket/prefixo` o pai grava os PNGs (o worker devolve os bytes).
+- S3 (`adapters/s3.py`, `ArmazenamentoS3`): a API só lê `s3://<BD_S3_BUCKET>/<BD_S3_INPUT_PREFIX>...` (bucket ou prefixo diferente, `..`, `//` → 422 `validacao`; objeto ausente → 422; acima de `max_upload_mb` → 413; formato → 415; S3 fora do ar → 503 `indisponivel`). Sem `BD_S3_BUCKET`, `s3_uri` e `annotate=s3` respondem 400 `recurso_indisponivel`.
+- `annotate=s3`: grava `output/<sha256 do arquivo>/p<N>.png` (SSE `AES256`) e `annotated` devolve página → URL pré-assinada (TTL `BD_PRESIGN_TTL_S`, 900 s). A chave é derivada do hash do arquivo, sem nome nem `request_id`; reenviar o mesmo arquivo sobrescreve o mesmo objeto.
+- `bd batch s3://bucket/prefixo`: lista com paginação e filtra por `--glob` via `fnmatch` (aqui `*` também atravessa `/`). A CLI não restringe a `input/`: a barreira é o IAM do usuário. Leitura limitada a 50 MB por objeto. `--out` continua sendo arquivo local.
+- Terraform do bucket (`infra/s3.tf`): versionamento é do bucket inteiro (o S3 não versiona por prefixo); o lifecycle de `output/` expira objetos em 30 dias e versões antigas em 1 dia. A role da task recebe `GetObject` em `input/*` e `GetObject`+`PutObject` em `output/*` (o `GetObject` é necessário para a URL pré-assinada funcionar), sem `ListBucket` e sem `golden/`. A task recebe `BD_S3_BUCKET`. A role do CI para `golden/` não está neste módulo.

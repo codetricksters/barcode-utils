@@ -9,3 +9,7 @@ output "segredo_api_keys_arn" {
 output "host_publico" {
   value = var.host_publico
 }
+
+output "bucket_dados" {
+  value = aws_s3_bucket.dados.bucket
+}

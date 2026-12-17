@@ -16,7 +16,7 @@ Verificação padrão: `uv run ruff check . && uv run ruff format --check . && u
 - [x] T7. Passo `smoke-docker` no CI (spec 05, seção 8). **Não executado no GitHub ainda.**
 - [ ] T8. Imagem `linux/arm64` e scan no ECR (D-5). Meta de tamanho: a imagem local `linux/amd64` tem ≈ 649 MB (meta 250–350 MB com OpenCV); investigar o que pesa (`[all]` inclui `boto3`, `pix`, `redis`).
 - [ ] T9. Carregar `api_keys` do Secrets Manager. Hoje só `BD_API_KEYS` (o ECS injeta o segredo como variável via `secrets` da task definition).
-- [ ] T10. `/metrics` opcional (S-4) e `GET /readyz` checando Redis (só com a fase 5).
+- [ ] T10. `/metrics` opcional (S-4) e `GET /readyz` checando Redis (só com a fase 5). **Parcial:** `/readyz` já informa `redis` (fase 5, T4); falta `/metrics`.
 - [ ] T11. Terraform em `infra/` (ECR, ECS, target group, regras do ALB compartilhado, SG, Secrets Manager). **Exige confirmação do mantenedor antes de qualquer `apply`.** **Parcial:** `infra/` escrito e `terraform validate` ok (offline, `init -backend=false`); nenhum `plan`/`apply` rodou.
 - [ ] T12. Pipeline de deploy no GitHub Actions.
 

@@ -86,7 +86,7 @@ resource "aws_iam_role_policy" "ler_segredo" {
   policy = data.aws_iam_policy_document.ler_segredo.json
 }
 
-# Role da task sem permissões: fase 4 não acessa S3 (spec 05, seção 7).
+# Permissões da task: só S3 em input/ e output/ (infra/s3.tf; spec 08, BT-6).
 resource "aws_iam_role" "task" {
   name               = "barcode-utils-task"
   assume_role_policy = data.aws_iam_policy_document.assume_ecs.json
@@ -163,6 +163,7 @@ resource "aws_ecs_task_definition" "app" {
     environment = [
       { name = "BD_POOL_WORKERS", value = "2" },
       { name = "BD_UI_ENABLED", value = tostring(var.ui_habilitada) },
+      { name = "BD_S3_BUCKET", value = aws_s3_bucket.dados.bucket },
     ]
     secrets = [
       { name = "BD_API_KEYS", valueFrom = aws_secretsmanager_secret.api_keys.arn },

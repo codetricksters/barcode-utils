@@ -1,0 +1,8 @@
+# Valkey de desenvolvimento (spec 06, AC-7). Em produção: TLS, senha e EFS (Terraform, fase 4/5).
+# Uso: docker compose up -d valkey; BD_TEST_REDIS_URL=redis://localhost:6379/0 uv run pytest tests/actions
+services:
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: ["valkey-server", "--appendonly", "yes", "--appendfsync", "everysec"]
+    ports:
+      - "127.0.0.1:6379:6379"

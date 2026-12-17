@@ -5,7 +5,7 @@ from decimal import Decimal
 from enum import IntEnum, StrEnum
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class _Model(BaseModel):
@@ -188,6 +188,17 @@ class Correlation(_Model):
     detection_ids: list[str]
     consistent: bool | None  # None quando não for possível decidir
     issues: list[Issue] = Field(default_factory=list)
+
+
+class DetectionEvent(_Model):
+    """Evento publicado por detecção válida (spec 06, AC-2). Mudanças só aditivas."""
+
+    schema_version: Literal["1"] = "1"
+    idempotency_key: str  # spec 06, AC-4
+    file_sha256: str
+    request_id: str | None  # None quando publicado pela lib/CLI sem requisição HTTP
+    published_at: AwareDatetime  # UTC, com fuso
+    detection: Detection
 
 
 class DetectionResult(_Model):
