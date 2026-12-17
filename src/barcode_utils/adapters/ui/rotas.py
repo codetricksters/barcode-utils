@@ -5,10 +5,13 @@ inline na própria resposta HTML.
 """
 
 import asyncio
+import hashlib
 import json
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import date
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +28,8 @@ from barcode_utils.api import validate_text
 from barcode_utils.models import Detection, DetectionResult, Kind
 
 _AQUI = Path(__file__).parent
+_ESTATICOS = _AQUI / "static"
+
 _ROTULOS: dict[Kind, str] = {
     Kind.BOLETO_BANCARIO: "Boleto bancário",
     Kind.BOLETO_ARRECADACAO: "Boleto de convênio",
@@ -33,7 +38,7 @@ _ROTULOS: dict[Kind, str] = {
     Kind.DFE_QR: "QR DF-e",
     Kind.UNKNOWN: "Desconhecido",
 }
-# Campos exibidos por tipo de dado (os demais continuam no JSON bruto).
+
 _CAMPOS: dict[str, tuple[str, ...]] = {
     "boleto_bancario": (
         "banco_nome",
@@ -66,6 +71,133 @@ _CAMPOS: dict[str, tuple[str, ...]] = {
     "dfe_qr": ("tp_amb", "url"),
 }
 
+_ROTULOS_CAMPOS: dict[str, str] = {
+    "banco_nome": "Banco",
+    "banco_codigo": "Código do banco",
+    "valor": "Valor",
+    "vencimento": "Vencimento",
+    "vencido": "Vencido",
+    "dias_para_vencimento": "Dias p/ vencimento",
+    "codigo_barras": "Código de barras",
+    "segmento": "Segmento",
+    "valor_efetivo": "Valor efetivo",
+    "id_empresa": "ID da empresa",
+    "modulo": "Módulo DV",
+    "dinamico": "Modalidade",
+    "chave_tipo": "Tipo de chave",
+    "merchant_name": "Recebedor",
+    "merchant_city": "Cidade",
+    "txid": "TXID",
+    "crc_ok": "CRC-16",
+    "url": "URL",
+    "modelo": "Modelo",
+    "uf": "UF (cUF)",
+    "ano_mes": "Ano / Mês",
+    "emitente_doc": "CNPJ/CPF emitente",
+    "serie": "Série",
+    "numero": "Número",
+    "chave": "Chave de acesso",
+    "tp_amb": "Ambiente",
+}
+
+_CAMPOS_MONO = frozenset(
+    {
+        "banco_codigo",
+        "codigo_barras",
+        "id_empresa",
+        "txid",
+        "url",
+        "emitente_doc",
+        "chave",
+    }
+)
+
+_SEGMENTOS: dict[int, str] = {
+    1: "1 · Prefeitura",
+    2: "2 · Saneamento",
+    3: "3 · Energia e gás",
+    4: "4 · Telecomunicações",
+    5: "5 · Órgãos governamentais",
+    6: "6 · Demais (CNPJ)",
+    7: "7 · Trânsito",
+    9: "9 · Uso exclusivo banco",
+}
+
+_CHAVES_PIX: dict[str, str] = {
+    "cpf": "CPF",
+    "cnpj": "CNPJ",
+    "email": "E-mail",
+    "telefone": "Telefone",
+    "evp": "Chave aleatória (EVP)",
+}
+
+_MODELOS_DFE: dict[str, str] = {
+    "55": "55 · NF-e",
+    "65": "65 · NFC-e",
+    "57": "57 · CT-e",
+    "58": "58 · MDF-e",
+    "66": "66 · NF3e",
+    "62": "62 · NFCom",
+}
+
+_AMBIENTES_DFE: dict[int, str] = {
+    1: "1 · Produção",
+    2: "2 · Homologação",
+}
+
+
+def _versao_estaticos() -> str:
+    """Gera hash curto dos arquivos estáticos para cache-busting determinístico."""
+    h = hashlib.sha256()
+    h.update(__version__.encode("utf-8"))
+    if _ESTATICOS.is_dir():
+        for arq in sorted(_ESTATICOS.iterdir()):
+            if arq.is_file() and arq.suffix in {".css", ".js", ".svg"}:
+                h.update(arq.name.encode("utf-8"))
+                h.update(arq.read_bytes())
+    return h.hexdigest()[:10]
+
+
+def _formatar_moeda(valor: object) -> str:
+    try:
+        dec = Decimal(str(valor))
+    except (InvalidOperation, ValueError):
+        return str(valor)
+    formatado = f"{dec:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return f"R$ {formatado}"
+
+
+def _formatar_data(valor: object) -> str:
+    try:
+        d = date.fromisoformat(str(valor))
+    except ValueError:
+        return str(valor)
+    return d.strftime("%d/%m/%Y")
+
+
+def _formatar_campo(nome: str, valor: Any) -> str:
+    if nome == "valor":
+        return _formatar_moeda(valor)
+    if nome == "vencimento":
+        return _formatar_data(valor)
+    if nome in ("vencido", "valor_efetivo"):
+        return "Sim" if valor else "Não"
+    if nome == "dinamico":
+        return "Dinâmico" if valor else "Estático"
+    if nome == "crc_ok":
+        return "Válido" if valor else "Inválido"
+    if nome == "segmento" and isinstance(valor, int):
+        return _SEGMENTOS.get(valor, str(valor))
+    if nome == "chave_tipo":
+        return _CHAVES_PIX.get(str(valor), str(valor))
+    if nome == "modelo":
+        return _MODELOS_DFE.get(str(valor), str(valor))
+    if nome == "tp_amb" and isinstance(valor, int):
+        return _AMBIENTES_DFE.get(valor, str(valor))
+    if nome == "modulo":
+        return f"Módulo {valor}"
+    return str(valor)
+
 
 @dataclass
 class Contexto:
@@ -83,7 +215,14 @@ def _card(d: Detection) -> dict[str, Any]:
     dados = d.data.model_dump(mode="json") if d.data is not None else {}
     kind = dados.get("kind", d.kind.value)
     campos = [
-        (nome, dados[nome]) for nome in _CAMPOS.get(kind, ()) if dados.get(nome) not in (None, "")
+        {
+            "chave": nome,
+            "rotulo": _ROTULOS_CAMPOS.get(nome, nome),
+            "valor": _formatar_campo(nome, dados[nome]),
+            "mono": nome in _CAMPOS_MONO,
+        }
+        for nome in _CAMPOS.get(kind, ())
+        if dados.get(nome) not in (None, "")
     ]
     copiar: list[tuple[str, str]] = []
     if "linha_digitavel" in dados:
@@ -92,10 +231,19 @@ def _card(d: Detection) -> dict[str, Any]:
         copiar.append(("Copiar copia-e-cola", d.raw))
     if kind == "dfe_chave":
         copiar.append(("Copiar chave", dados["chave"]))
+
+    destaques: list[str] = []
+    if dados.get("valor") not in (None, ""):
+        destaques.append(_formatar_moeda(dados["valor"]))
+    if dados.get("vencimento") not in (None, ""):
+        destaques.append(f"vence {_formatar_data(dados['vencimento'])}")
+
     return {
         "rotulo": _ROTULOS.get(d.kind, d.kind.value),
+        "kind": kind,
         "valido": d.valid,
         "campos": campos,
+        "destaque": " · ".join(destaques),
         "copiar": copiar,
         "issues": d.issues,
         "paginas": sorted({loc.page + 1 for loc in (d.locations or [d.location])}),
@@ -116,8 +264,12 @@ class _StaticComCache(StaticFiles):
 
 def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
     templates = Jinja2Templates(directory=_AQUI / "templates")
+    templates.env.trim_blocks = True
+    templates.env.lstrip_blocks = True
     router = APIRouter(prefix="/ui", include_in_schema=False)
     s = ctx.settings
+    versao_ativos = _versao_estaticos()
+    kinds_disponiveis = [(k.value, _ROTULOS[k]) for k in Kind if k != Kind.UNKNOWN]
 
     @app.middleware("http")
     async def _cabecalhos_ui(
@@ -167,6 +319,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
     ) -> HTMLResponse:
         contexto = {
             "versao": __version__,
+            "versao_ativos": versao_ativos,
             "csp_nonce": getattr(request.state, "csp_nonce", ""),
             **(dados or {}),
         }
@@ -183,7 +336,12 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
         return render(
             request,
             "indice.html",
-            {"kinds": [(k.value, _ROTULOS[k]) for k in Kind if k != Kind.UNKNOWN]},
+            {
+                "pagina_ativa": "inicio",
+                "kinds": kinds_disponiveis,
+                "max_upload_mb": s.max_upload_mb,
+                "max_upload_bytes": s.max_upload_mb * 1024 * 1024,
+            },
         )
 
     @router.get("/sobre", response_class=HTMLResponse)
@@ -195,7 +353,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
             "Prazo de leitura": f"{s.deadline_s:g} s",
             "Consulta de PIX dinâmico": "desligada",
         }
-        return render(request, "sobre.html", {"limites": limites})
+        return render(request, "sobre.html", {"pagina_ativa": "sobre", "limites": limites})
 
     @router.post("/detect", response_class=HTMLResponse)
     async def detectar(request: Request) -> HTMLResponse:
@@ -210,11 +368,16 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
         ctx.resultado_ok(resultado)
         anotadas: dict[int, str] = saida["anotadas"] or {}
         json_bruto = json.dumps(saida["resultado"], ensure_ascii=False, indent=2)
+        cards = [_card(d) for d in resultado.detections]
+        validos = sum(1 for c in cards if c["valido"])
         return render(
             request,
             "resultado.html",
             {
-                "cards": [_card(d) for d in resultado.detections],
+                "cards": cards,
+                "total_deteccoes": len(cards),
+                "total_validos": validos,
+                "total_invalidos": len(cards) - validos,
                 "anotadas": sorted(anotadas.items()),
                 "paginas": resultado.pages,
                 "hibrido": any(c.type == "boleto_hibrido" for c in resultado.correlations),
@@ -238,4 +401,4 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
         return render(request, "validacao.html", {"cards": [_card(d) for d in deteccoes]})
 
     app.include_router(router)
-    app.mount("/ui/static", _StaticComCache(directory=_AQUI / "static"), name="ui-static")
+    app.mount("/ui/static", _StaticComCache(directory=_ESTATICOS), name="ui-static")
