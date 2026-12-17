@@ -2,11 +2,12 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"selfRequestsOnly":true}'>
   <title>{% block titulo %}barcode-utils{% endblock %}</title>
-  <link rel="stylesheet" href="/ui/static/app.css">
-  <script src="/ui/static/htmx.min.js" defer></script>
-  <script src="/ui/static/app.js" defer></script>
+  <link rel="stylesheet" href="/ui/static/app.css?v={{ versao }}">
+  <script src="/ui/static/htmx.min.js?v={{ versao }}" defer></script>
+  <script src="/ui/static/app.js?v={{ versao }}" defer></script>
 </head>
 <body>
   <header>

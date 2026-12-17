@@ -4,17 +4,19 @@ Nenhum upload é persistido (U-5): os bytes vivem só na requisição e as image
 inline na própria resposta HTML.
 """
 
-import base64
+import asyncio
 import json
+import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, FastAPI, Form, Request
+from fastapi import APIRouter, FastAPI, Form, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from starlette.types import Scope
 
 from barcode_utils import __version__
 from barcode_utils.adapters.api.problemas import STATUS, ProblemaHttp
@@ -101,20 +103,84 @@ def _card(d: Detection) -> dict[str, Any]:
     }
 
 
+class _StaticComCache(StaticFiles):
+    """Serve estáticos da UI com cache e cabeçalhos de segurança."""
+
+    async def get_response(self, path: str, scope: Scope) -> Response:
+        resp = await super().get_response(path, scope)
+        resp.headers.setdefault("Cache-Control", "public, max-age=86400")
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        return resp
+
+
 def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
     templates = Jinja2Templates(directory=_AQUI / "templates")
     router = APIRouter(prefix="/ui", include_in_schema=False)
     s = ctx.settings
 
+    @app.middleware("http")
+    async def _cabecalhos_ui(
+        request: Request, call_next: Callable[..., Awaitable[Response]]
+    ) -> Response:
+        caminho = request.url.path
+        if caminho != "/ui" and not caminho.startswith("/ui/"):
+            return await call_next(request)
+        if caminho.startswith("/ui/static/"):
+            return await call_next(request)
+        nonce = secrets.token_urlsafe(16)
+        request.state.csp_nonce = nonce
+        resp = await call_next(request)
+        resp.headers.setdefault(
+            "Content-Security-Policy",
+            (
+                "default-src 'self'; "
+                f"script-src 'self' 'nonce-{nonce}'; "
+                "style-src 'self'; "
+                "img-src 'self' data: blob:; "
+                "font-src 'self'; "
+                "connect-src 'self'; "
+                "object-src 'none'; "
+                "base-uri 'none'; "
+                "frame-ancestors 'none'; "
+                "form-action 'self'"
+            ),
+        )
+        resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+        resp.headers.setdefault("X-Frame-Options", "DENY")
+        resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        resp.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+        resp.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+        resp.headers.setdefault("Cross-Origin-Resource-Policy", "same-origin")
+        if caminho in ("/ui/detect", "/ui/validate"):
+            resp.headers.setdefault("Cache-Control", "no-store")
+        else:
+            resp.headers.setdefault("Cache-Control", "no-cache")
+        return resp
+
+    def render(
+        request: Request,
+        nome: str,
+        dados: dict[str, Any] | None = None,
+        *,
+        status_code: int = 200,
+    ) -> HTMLResponse:
+        contexto = {
+            "versao": __version__,
+            "csp_nonce": getattr(request.state, "csp_nonce", ""),
+            **(dados or {}),
+        }
+        return templates.TemplateResponse(request, nome, contexto, status_code=status_code)
+
     def erro(request: Request, status: int, mensagem: str) -> HTMLResponse:
-        return templates.TemplateResponse(
+        return render(
             request, "erro.html", {"mensagem": mensagem, "status": status}, status_code=status
         )
 
     @router.get("", response_class=HTMLResponse)
     @router.get("/", response_class=HTMLResponse)
     async def indice(request: Request) -> HTMLResponse:
-        return templates.TemplateResponse(
+        return render(
             request,
             "indice.html",
             {"kinds": [(k.value, _ROTULOS[k]) for k in Kind if k != Kind.UNKNOWN]},
@@ -129,9 +195,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
             "Prazo de leitura": f"{s.deadline_s:g} s",
             "Consulta de PIX dinâmico": "desligada",
         }
-        return templates.TemplateResponse(
-            request, "sobre.html", {"versao": __version__, "limites": limites}
-        )
+        return render(request, "sobre.html", {"limites": limites})
 
     @router.post("/detect", response_class=HTMLResponse)
     async def detectar(request: Request) -> HTMLResponse:
@@ -146,7 +210,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
         ctx.resultado_ok(resultado)
         anotadas: dict[int, str] = saida["anotadas"] or {}
         json_bruto = json.dumps(saida["resultado"], ensure_ascii=False, indent=2)
-        return templates.TemplateResponse(
+        return render(
             request,
             "resultado.html",
             {
@@ -160,7 +224,6 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
                 ),
                 "warnings": resultado.warnings,
                 "json_bruto": json_bruto,
-                "json_b64": base64.b64encode(json_bruto.encode()).decode("ascii"),
                 "sha": resultado.file_sha256[:12],
             },
         )
@@ -171,10 +234,8 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
             return HTMLResponse("")
         if len(text) > 20_000:
             return erro(request, 413, "Texto acima de 20.000 caracteres.")
-        deteccoes = validate_text(text)
-        return templates.TemplateResponse(
-            request, "validacao.html", {"cards": [_card(d) for d in deteccoes]}
-        )
+        deteccoes = await asyncio.to_thread(validate_text, text)
+        return render(request, "validacao.html", {"cards": [_card(d) for d in deteccoes]})
 
     app.include_router(router)
-    app.mount("/ui/static", StaticFiles(directory=_AQUI / "static"), name="ui-static")
+    app.mount("/ui/static", _StaticComCache(directory=_AQUI / "static"), name="ui-static")

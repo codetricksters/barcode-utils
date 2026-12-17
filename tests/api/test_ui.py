@@ -76,6 +76,34 @@ def test_validate_parcial_boleto_pix_e_vazio() -> None:
     ui(t)
 
 
+def test_cabecalhos_seguranca_cache_e_sem_duplicacao_base64() -> None:
+    async def t(c: httpx.AsyncClient) -> None:
+        r = await c.get("/ui")
+        assert r.status_code == 200
+        assert "default-src 'self'" in r.headers["content-security-policy"]
+        assert "style-src 'self'" in r.headers["content-security-policy"]
+        assert r.headers["x-content-type-options"] == "nosniff"
+        assert r.headers["x-frame-options"] == "DENY"
+        assert r.headers["referrer-policy"] == "strict-origin-when-cross-origin"
+        assert r.headers["cache-control"] == "no-cache"
+
+        css = await c.get("/ui/static/app.css")
+        assert css.status_code == 200
+        assert "public" in css.headers["cache-control"]
+        assert css.headers["x-content-type-options"] == "nosniff"
+
+        det = await c.post("/ui/detect", **arquivo(jpeg()))
+        assert det.status_code == 200
+        assert det.headers["cache-control"] == "no-store"
+        assert det.text.count("data:image/png;base64,") == 1
+        assert "data:application/json;base64," not in det.text
+
+        val = await c.post("/ui/validate", data={"text": "x"})
+        assert val.headers["cache-control"] == "no-store"
+
+    ui(t)
+
+
 def test_texto_do_usuario_e_escapado() -> None:
     async def t(c: httpx.AsyncClient) -> None:
         r = await c.post("/ui/validate", data={"text": "<script>alert(1)</script>"})

@@ -1,5 +1,37 @@
-// Comportamentos mínimos sem build: copiar, abas por página e arrastar-e-soltar.
-document.addEventListener("click", (ev) => {
+// Comportamentos mínimos sem build: copiar, abas por página, downloads Blob e arrastar-e-soltar.
+function baixarBlob(blob, nome) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = nome;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+document.addEventListener("click", async (ev) => {
+  const baixarPng = ev.target.closest("[data-baixar-png]");
+  if (baixarPng) {
+    const painel = document.getElementById(baixarPng.dataset.baixarPng);
+    const img = painel?.querySelector("img");
+    if (img?.src) {
+      const resp = await fetch(img.src);
+      baixarBlob(await resp.blob(), baixarPng.dataset.arquivo || "pagina.png");
+    }
+    return;
+  }
+  const baixarJson = ev.target.closest("[data-baixar-json]");
+  if (baixarJson) {
+    const code = document.getElementById(baixarJson.dataset.baixarJson);
+    if (code) {
+      baixarBlob(
+        new Blob([code.textContent ?? ""], { type: "application/json;charset=utf-8" }),
+        baixarJson.dataset.arquivo || "leitura.json",
+      );
+    }
+    return;
+  }
   const copiar = ev.target.closest("[data-copiar]");
   if (copiar) {
     navigator.clipboard.writeText(copiar.dataset.copiar).then(() => {

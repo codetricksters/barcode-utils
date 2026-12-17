@@ -14,7 +14,7 @@
     {% for pagina, png in anotadas %}
     <figure id="p{{ pagina }}" class="aba-painel" {% if not loop.first %}hidden{% endif %}>
       <img alt="Página {{ pagina + 1 }} anotada" src="data:image/png;base64,{{ png }}">
-      <a download="pagina-{{ pagina + 1 }}.png" href="data:image/png;base64,{{ png }}">Baixar PNG</a>
+      <button type="button" data-baixar-png="p{{ pagina }}" data-arquivo="pagina-{{ pagina + 1 }}.png">Baixar PNG</button>
     </figure>
     {% endfor %}
     {% else %}
@@ -25,8 +25,8 @@
     {% include "cards.html" %}
     <details>
       <summary>JSON bruto</summary>
-      <pre>{{ json_bruto }}</pre>
+      <pre role="region" aria-label="JSON bruto" tabindex="0"><code id="json-bruto-{{ sha }}" class="language-json">{{ json_bruto }}</code></pre>
     </details>
-    <a download="leitura-{{ sha }}.json" href="data:application/json;base64,{{ json_b64 }}">Baixar JSON</a>
+    <button type="button" data-baixar-json="json-bruto-{{ sha }}" data-arquivo="leitura-{{ sha }}.json">Baixar JSON</button>
   </div>
 </div>
