@@ -160,3 +160,12 @@ def test_cli_batch_s3_origem_e_anotadas(s3: Any, tmp_path: Path) -> None:
     assert {x["arquivo"].rsplit("/", 1)[1] for x in linhas if "erro" in x} == {"lixo.png"}
     chaves = [o["Key"] for o in s3.list_objects_v2(Bucket=BUCKET, Prefix="output/cli/")["Contents"]]
     assert chaves and all(k.endswith(".png") for k in chaves)
+
+
+def test_ui_nao_aceita_s3_uri(s3: Any) -> None:
+    async def t(c: httpx.AsyncClient) -> None:
+        r = await c.post("/ui/detect", json={"s3_uri": f"s3://{BUCKET}/input/lote/a0.png"})
+        assert r.status_code in (400, 422), r.text
+        assert "detections" not in r.text
+
+    _rodar(_api(ui_enabled=True), t)

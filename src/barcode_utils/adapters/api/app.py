@@ -184,7 +184,9 @@ def create_app(
 
         return Request(request.scope, receive)
 
-    async def ler_entrada(request: Request) -> tuple[bytes, dict[str, Any]]:
+    async def ler_entrada(
+        request: Request, *, permitir_s3: bool = False
+    ) -> tuple[bytes, dict[str, Any]]:
         limite = s.max_upload_mb * _BLOCO
         tamanho = request.headers.get("content-length")
         if tamanho is not None and tamanho.isdigit() and int(tamanho) > limite + _BLOCO:
@@ -197,7 +199,8 @@ def create_app(
             if not isinstance(corpo, dict):
                 raise ProblemaHttp(Codigo.VALIDACAO, "Corpo JSON deve ser um objeto.")
             if "s3_uri" in corpo:
-                if armazenamento is None:
+                # Só em /v1/detect (X-API-Key). A UI usa o mesmo leitor, sem auth própria.
+                if armazenamento is None or not permitir_s3:
                     raise ProblemaHttp(
                         Codigo.RECURSO_INDISPONIVEL, "A variante s3_uri não está disponível."
                     )
@@ -316,7 +319,7 @@ def create_app(
     # --- endpoints ---------------------------------------------------------------------
     @app.post("/v1/detect", response_model=DetectHttpResponse, dependencies=protegido)
     async def detect(request: Request) -> DetectHttpResponse:
-        data, campos = await ler_entrada(request)
+        data, campos = await ler_entrada(request, permitir_s3=True)
         kw, modo, publicar = opcoes(campos)
         modo_worker = "inline" if modo == "s3" else modo
         saida = await executar(detectar_fn, data, kw, modo_worker, deadline_s=kw["deadline_s"])
