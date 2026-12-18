@@ -214,11 +214,21 @@ class Contexto:
 def _card(d: Detection) -> dict[str, Any]:
     dados = d.data.model_dump(mode="json") if d.data is not None else {}
     kind = dados.get("kind", d.kind.value)
+    # Convênio com referência 7/9: `valor` não é valor em reais (models.py).
+    valor_referencia = dados.get("valor_efetivo") is False
     campos = [
         {
             "chave": nome,
-            "rotulo": _ROTULOS_CAMPOS.get(nome, nome),
-            "valor": _formatar_campo(nome, dados[nome]),
+            "rotulo": (
+                "Valor de referência"
+                if nome == "valor" and valor_referencia
+                else _ROTULOS_CAMPOS.get(nome, nome)
+            ),
+            "valor": (
+                str(dados[nome])
+                if nome == "valor" and valor_referencia
+                else _formatar_campo(nome, dados[nome])
+            ),
             "mono": nome in _CAMPOS_MONO,
         }
         for nome in _CAMPOS.get(kind, ())
@@ -233,7 +243,7 @@ def _card(d: Detection) -> dict[str, Any]:
         copiar.append(("Copiar chave", dados["chave"]))
 
     destaques: list[str] = []
-    if dados.get("valor") not in (None, ""):
+    if dados.get("valor") not in (None, "") and not valor_referencia:
         destaques.append(_formatar_moeda(dados["valor"]))
     if dados.get("vencimento") not in (None, ""):
         destaques.append(f"vence {_formatar_data(dados['vencimento'])}")

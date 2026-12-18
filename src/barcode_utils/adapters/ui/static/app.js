@@ -141,8 +141,15 @@
       const img = painel?.querySelector("img");
       if (img?.src) {
         try {
-          const resp = await fetch(img.src);
-          baixarBlob(await resp.blob(), baixarPng.dataset.arquivo || "pagina.png");
+          // data: URL decodificado à mão: o CSP (connect-src 'self') bloqueia fetch dele.
+          const base64 = img.src.slice(img.src.indexOf(",") + 1);
+          const bin = atob(base64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          baixarBlob(
+            new Blob([bytes], { type: "image/png" }),
+            baixarPng.dataset.arquivo || "pagina.png",
+          );
         } catch {
           // Falha silenciosa se imagem não estiver acessível
         }
