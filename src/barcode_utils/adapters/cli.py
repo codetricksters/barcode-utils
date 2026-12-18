@@ -1,8 +1,9 @@
 """CLI `bd`: validate, generate, detect e bench. Saída: 0 encontrado, 1 nada, 2 uso, 3 erro."""
 
+import fnmatch
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from functools import wraps
@@ -16,7 +17,7 @@ from barcode_utils import bench as bench_mod
 from barcode_utils.api import validate_text
 from barcode_utils.clock import SystemClock
 from barcode_utils.config import DetectOptions
-from barcode_utils.detect import detect
+from barcode_utils.detect import Callback, detect
 from barcode_utils.errors import BarcodeUtilsError, InputError
 from barcode_utils.generate import (
     gerar_boleto_bancario,
@@ -232,8 +233,25 @@ def detect_cmd(
     ] = "all_kinds_found",
     deadline_ms: Annotated[int, typer.Option("--deadline-ms", min=1)] = 10_000,
     max_pixels: Annotated[int, typer.Option("--max-pixels", min=1)] = 40_000_000,
+    publish: Annotated[
+        bool, typer.Option("--publish", help="Publica as detecções válidas no Redis Streams.")
+    ] = False,
+    redis_url: Annotated[
+        str | None, typer.Option("--redis-url", envvar="BD_REDIS_URL", help="URL do Redis.")
+    ] = None,
+    stream: Annotated[
+        str, typer.Option("--stream", envvar="BD_EVENTS_STREAM")
+    ] = "barcode.detections",
 ) -> None:
     """Detecta e valida códigos em imagens. Saída 0 se houver detecção válida, 1 se não."""
+    callbacks: list[Callback] = []
+    if publish:
+        if not redis_url:
+            raise InputError("--publish exige --redis-url ou BD_REDIS_URL.")
+        from barcode_utils.actions.events import publicador
+        from barcode_utils.actions.redis_streams import RedisStreamsPublisher
+
+        callbacks.append(publicador(RedisStreamsPublisher(redis_url, stream)))
     opcoes = DetectOptions(
         kinds=set(kinds) if kinds else None,
         stop_when=stop_when,
@@ -243,7 +261,7 @@ def detect_cmd(
     algum_valido = False
     resultados: list[tuple[Path, DetectionResult]] = []
     for arquivo in arquivos:
-        resultado = detect(arquivo, opcoes)
+        resultado = detect(arquivo, opcoes, on_valid=callbacks)
         resultados.append((arquivo, resultado))
         algum_valido = algum_valido or any(d.valid for d in resultado.detections)
         if annotate_to is not None:
@@ -266,6 +284,117 @@ def detect_cmd(
             for w in r.warnings:
                 typer.echo(f"{a}\taviso\t{w.code}", err=True)
     if not algum_valido:
+        raise typer.Exit(EXIT_NADA)
+
+
+_S3_MAX_BYTES = 50 * 1024 * 1024
+
+
+def _glob_s3(prefixo: str, glob: str) -> str:
+    """`--glob` relativo ao prefixo, no estilo do glob local (`**/*` casa tudo)."""
+    return prefixo + glob.replace("**/", "*")
+
+
+@app.command("batch")
+@_tratar_erros
+def batch_cmd(
+    origem: Annotated[
+        str, typer.Argument(help="Pasta local ou s3://bucket/prefixo.", metavar="SRC")
+    ],
+    saida: Annotated[Path, typer.Option("--out", help="Arquivo JSONL de saída.")],
+    workers: Annotated[int, typer.Option("--workers", min=1)] = 2,
+    glob: Annotated[str, typer.Option("--glob")] = "**/*",
+    resume: Annotated[
+        bool, typer.Option("--resume", help="Pula arquivos já gravados sem erro na saída.")
+    ] = False,
+    kinds: Annotated[list[Kind] | None, typer.Option("--kinds")] = None,
+    stop_when: Annotated[
+        Literal["first_valid", "all_kinds_found", "exhaustive"], typer.Option("--stop-when")
+    ] = "all_kinds_found",
+    deadline_ms: Annotated[int, typer.Option("--deadline-ms", min=1)] = 10_000,
+    max_pixels: Annotated[int, typer.Option("--max-pixels", min=1)] = 40_000_000,
+    annotate_to: Annotated[
+        str | None, typer.Option("--annotate-to", help="Pasta ou s3://bucket/prefixo dos PNGs.")
+    ] = None,
+    publish: Annotated[bool, typer.Option("--publish")] = False,
+    redis_url: Annotated[str | None, typer.Option("--redis-url", envvar="BD_REDIS_URL")] = None,
+    stream: Annotated[
+        str, typer.Option("--stream", envvar="BD_EVENTS_STREAM")
+    ] = "barcode.detections",
+) -> None:
+    """Processa uma pasta e grava um JSONL (uma linha por arquivo). Saída 0 se houver válido."""
+    from barcode_utils.adapters.batch import (
+        Fonte,
+        SalvarPng,
+        executar_lote,
+        fontes_locais,
+        listar,
+        png_em_pasta,
+    )
+
+    fontes: Iterable[Fonte]
+    if origem.startswith("s3://"):
+        from barcode_utils.adapters.s3 import ArmazenamentoS3, partir_uri
+
+        bucket, prefixo = partir_uri(origem if "/" in origem[5:] else origem + "/_")
+        prefixo = "" if prefixo == "_" else prefixo
+        s3 = ArmazenamentoS3(bucket)
+        fontes = [
+            Fonte(
+                f"s3://{bucket}/{c}",
+                Path(c).stem,
+                lambda c=c: s3.ler_chave(bucket, c, _S3_MAX_BYTES),  # type: ignore[misc]
+            )
+            for c in fnmatch.filter(s3.listar(bucket, prefixo), _glob_s3(prefixo, glob))
+        ]
+    else:
+        pasta = Path(origem)
+        if not pasta.is_dir():
+            raise InputError("SRC não é uma pasta.")
+        fontes = fontes_locais(listar(pasta, glob))
+    salvar_png: SalvarPng | None = None
+    if annotate_to is not None:
+        if annotate_to.startswith("s3://"):
+            from barcode_utils.adapters.s3 import ArmazenamentoS3, partir_uri
+
+            b_out, p_out = partir_uri(annotate_to.rstrip("/") + "/_")
+            destino_s3 = ArmazenamentoS3(b_out, output_prefix=p_out[:-1])
+
+            def salvar_png_s3(stem: str, sha: str, pagina: int, png: bytes) -> None:
+                sufixo = "" if pagina == 0 else f"_p{pagina + 1}"
+                destino_s3.gravar(f"{destino_s3.output_prefix}{stem}_{sha[:8]}{sufixo}.png", png)
+
+            salvar_png = salvar_png_s3
+        else:
+            salvar_png = png_em_pasta(Path(annotate_to))
+    publisher = None
+    if publish:
+        if not redis_url:
+            raise InputError("--publish exige --redis-url ou BD_REDIS_URL.")
+        from barcode_utils.actions.redis_streams import RedisStreamsPublisher
+
+        publisher = RedisStreamsPublisher(redis_url, stream)
+    opcoes = DetectOptions(
+        kinds=set(kinds) if kinds else None,
+        stop_when=stop_when,
+        deadline_s=deadline_ms / 1000,
+        max_pixels=max_pixels,
+    )
+    resumo = executar_lote(
+        fontes,
+        saida,
+        opcoes=opcoes.model_dump(),
+        workers=workers,
+        resume=resume,
+        salvar_png=salvar_png,
+        publisher=publisher,
+    )
+    typer.echo(
+        f"total={resumo.total} processados={resumo.processados} pulados={resumo.pulados} "
+        f"falhas={resumo.falhas} validos={resumo.validos}",
+        err=True,
+    )
+    if resumo.validos == 0 and resumo.pulados == 0:
         raise typer.Exit(EXIT_NADA)
 
 

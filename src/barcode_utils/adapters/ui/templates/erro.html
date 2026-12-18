@@ -1,1 +1,7 @@
-<p class="erro" role="alert">Não foi possível ler: {{ mensagem }} ({{ status }})</p>
+<div class="erro" role="alert">
+  <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#alert"></use></svg>
+  <div class="erro-texto">
+    <strong>Não foi possível ler</strong>
+    <span>{{ mensagem }} <small>({{ status }})</small></span>
+  </div>
+</div>

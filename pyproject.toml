@@ -8,30 +8,30 @@ license-files = ["LICENSE"]
 authors = [{ name = "codetricksters" }]
 requires-python = ">=3.12"
 dependencies = [
-    "numpy>=2.0",
-    "pillow>=10.4",
-    "pydantic>=2.8",
-    "typer>=0.12",
-    "zxing-cpp>=2.2",
+    "numpy>=2.5",
+    "pillow>=13.0",
+    "pydantic>=2.14",
+    "typer>=0.29",
+    "zxing-cpp>=3.2",
 ]
 
 [project.optional-dependencies]
-pdf = ["pypdfium2>=4.30"]
-cv = ["opencv-python-headless>=4.10"]
+pdf = ["pypdfium2>=5.15"]
+cv = ["opencv-python-headless>=4.11"]
 api = [
-    "fastapi>=0.115",
-    "jinja2>=3.1",
-    "pebble>=5.0",
-    "pydantic-settings>=2.4",
-    "python-multipart>=0.0.9",
-    "structlog>=24.4",
-    "uvicorn>=0.30",
+    "fastapi>=0.168",
+    "jinja2>=3.1.6",
+    "pebble>=5.2",
+    "pydantic-settings>=2.16",
+    "python-multipart>=0.0.36",
+    "structlog>=26.1",
+    "uvicorn>=0.58",
 ]
-redis = ["redis>=5.0"]
-s3 = ["boto3>=1.35"]
-heic = ["pillow-heif>=0.18"]
-client = ["httpx>=0.27"]
-pix = ["httpx>=0.27", "publicsuffix2>=2.20191221", "pyjwt[crypto]>=2.9"]
+redis = ["redis>=8.2"]
+s3 = ["boto3>=1.45"]
+heic = ["pillow-heif>=1.9"]
+client = ["httpx>=0.29"]
+pix = ["httpx>=0.29", "publicsuffix2>=2.20191221", "pyjwt[crypto]>=2.15"]
 ocr = ["pytesseract>=0.3.13"]
 all = [
     "barcode-utils[pdf,cv,api,redis,s3,client,pix]",
@@ -42,7 +42,9 @@ bd = "barcode_utils.adapters.cli:app"
 
 [dependency-groups]
 dev = [
+    "fakeredis>=2.41.0",
     "hypothesis>=6.112",
+    "moto[s3]>=5.2.7",
     "mypy>=1.11",
     "pytest>=8.3",
     "pytest-benchmark>=4.0",
@@ -51,7 +53,7 @@ dev = [
 ]
 
 [build-system]
-requires = ["uv_build>=0.8,<0.12"]
+requires = ["uv_build>=0.8,<0.13"]
 build-backend = "uv_build"
 
 [tool.ruff]
@@ -71,7 +73,7 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2", "pypdfium2.*"]
+module = ["pypdfium2", "pypdfium2.*", "boto3", "boto3.*", "botocore", "botocore.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

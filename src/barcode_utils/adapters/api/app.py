@@ -1,5 +1,7 @@
 """Aplicação FastAPI `/v1` (spec 05). Fábrica: `create_app` (uvicorn `--factory`)."""
 
+import asyncio
+import base64
 import hmac
 import uuid
 from collections.abc import AsyncIterator, Callable
@@ -9,11 +11,13 @@ from typing import Annotated, Any
 import structlog
 from fastapi import Depends, FastAPI, Header, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from starlette.datastructures import UploadFile
 
 from barcode_utils import __version__
+from barcode_utils.actions.events import EventPublisher, publicar_resultado
 from barcode_utils.adapters.api import worker
 from barcode_utils.adapters.api.executor import Executor, FilaCheia
 from barcode_utils.adapters.api.observabilidade import (
@@ -23,7 +27,9 @@ from barcode_utils.adapters.api.observabilidade import (
 )
 from barcode_utils.adapters.api.problemas import Codigo, ProblemaHttp, resposta
 from barcode_utils.adapters.api.settings import Settings
+from barcode_utils.adapters.s3 import ArmazenamentoS3, S3IndisponivelError
 from barcode_utils.api import validate_text
+from barcode_utils.errors import InputError, LimitExceeded
 from barcode_utils.models import Detection, DetectionResult, Kind
 from barcode_utils.sources.sniff import sniff
 
@@ -39,6 +45,35 @@ class DetectHttpResponse(DetectionResult):
     annotated: dict[int, str] | None = None
 
 
+async def _ler_s3(armazenamento: ArmazenamentoS3, uri: str, limite: int) -> bytes:
+    try:
+        data = await asyncio.to_thread(armazenamento.ler, uri, limite)
+    except LimitExceeded:
+        raise ProblemaHttp(Codigo.LIMITE_EXCEDIDO, "Objeto acima do limite de tamanho.") from None
+    except InputError as e:
+        raise ProblemaHttp(Codigo.VALIDACAO, str(e)) from None
+    except S3IndisponivelError:
+        raise ProblemaHttp(Codigo.INDISPONIVEL, "S3 indisponível.") from None
+    if sniff(data) is None:
+        raise ProblemaHttp(
+            Codigo.TIPO_NAO_SUPORTADO,
+            "Formato não suportado (esperado JPEG, PNG, TIFF, WebP, HEIC ou PDF).",
+        )
+    return data
+
+
+async def _gravar_anotadas(
+    armazenamento: ArmazenamentoS3, resultado: dict[str, Any], inline: dict[int, str]
+) -> dict[int, str]:
+    pngs = {int(p): base64.b64decode(b64) for p, b64 in inline.items()}
+    try:
+        return await asyncio.to_thread(
+            armazenamento.gravar_anotadas, str(resultado["file_sha256"]), pngs
+        )
+    except S3IndisponivelError:
+        raise ProblemaHttp(Codigo.INDISPONIVEL, "S3 indisponível.") from None
+
+
 class ValidateRequest(BaseModel):
     text: str = Field(min_length=1, max_length=20_000)
 
@@ -48,6 +83,8 @@ def create_app(
     *,
     detectar_fn: Callable[..., dict[str, Any]] = worker.detectar,
     anotar_fn: Callable[..., bytes] = worker.anotar,
+    publisher: EventPublisher | None = None,
+    armazenamento: ArmazenamentoS3 | None = None,
 ) -> FastAPI:
     s = settings or Settings()
     configurar_logs(s.log_level)
@@ -55,6 +92,15 @@ def create_app(
     metricas = Metricas(s.emf_namespace)
     executor = Executor(s)
     chaves = [k.encode() for k in s.chaves()]
+    if publisher is None and s.redis_url is not None:
+        from barcode_utils.actions.redis_streams import RedisStreamsPublisher
+
+        publisher = RedisStreamsPublisher(s.redis_url.get_secret_value(), s.events_stream)
+
+    if armazenamento is None and s.s3_bucket:
+        armazenamento = ArmazenamentoS3(
+            s.s3_bucket, s.s3_input_prefix, s.s3_output_prefix, s.presign_ttl_s
+        )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -65,6 +111,7 @@ def create_app(
             executor.parar()
 
     app = FastAPI(title="barcode-utils", version=__version__, lifespan=lifespan)
+    app.add_middleware(GZipMiddleware, minimum_size=1000)
 
     # --- infraestrutura: request_id e erros ---------------------------------------------
     @app.middleware("http")
@@ -108,10 +155,14 @@ def create_app(
 
     @app.get("/readyz")
     async def readyz() -> JSONResponse:
-        # Redis só entra na fase 5 (spec 06); sem `redis_url` não há o que checar.
         if not executor.vivo:
             return JSONResponse({"status": "pool_indisponivel"}, status_code=503)
-        return JSONResponse({"status": "ok"})
+        corpo = {"status": "ok"}
+        ping = getattr(publisher, "ping", None)
+        if ping is not None:
+            # Redis fora do ar não derruba a API (spec 06, AC-5): só informa, sem tirar do ALB.
+            corpo["redis"] = "ok" if await asyncio.to_thread(ping) else "indisponivel"
+        return JSONResponse(corpo)
 
     @app.get("/v1/version", dependencies=protegido)
     async def version() -> dict[str, str]:
@@ -133,7 +184,9 @@ def create_app(
 
         return Request(request.scope, receive)
 
-    async def ler_entrada(request: Request) -> tuple[bytes, dict[str, Any]]:
+    async def ler_entrada(
+        request: Request, *, permitir_s3: bool = False
+    ) -> tuple[bytes, dict[str, Any]]:
         limite = s.max_upload_mb * _BLOCO
         tamanho = request.headers.get("content-length")
         if tamanho is not None and tamanho.isdigit() and int(tamanho) > limite + _BLOCO:
@@ -146,10 +199,13 @@ def create_app(
             if not isinstance(corpo, dict):
                 raise ProblemaHttp(Codigo.VALIDACAO, "Corpo JSON deve ser um objeto.")
             if "s3_uri" in corpo:
-                # S-1: depende das permissões do bucket, concedidas só na fase 7.
-                raise ProblemaHttp(
-                    Codigo.RECURSO_INDISPONIVEL, "A variante s3_uri não está disponível."
-                )
+                # Só em /v1/detect (X-API-Key). A UI usa o mesmo leitor, sem auth própria.
+                if armazenamento is None or not permitir_s3:
+                    raise ProblemaHttp(
+                        Codigo.RECURSO_INDISPONIVEL, "A variante s3_uri não está disponível."
+                    )
+                data = await _ler_s3(armazenamento, str(corpo["s3_uri"]), limite)
+                return data, {k: v for k, v in corpo.items() if k != "s3_uri"}
             raise ProblemaHttp(Codigo.VALIDACAO, "Envie `file` (multipart) ou `s3_uri`.")
         if tipo != "multipart/form-data":
             raise ProblemaHttp(Codigo.VALIDACAO, "Use multipart/form-data com o campo `file`.")
@@ -219,15 +275,15 @@ def create_app(
         modo = str(campos.get("annotate", "none"))
         if modo not in _ANNOTATE:
             raise ProblemaHttp(Codigo.OPCOES_INVALIDAS, "`annotate` deve ser none, inline ou s3.")
-        if modo == "s3":
+        if modo == "s3" and armazenamento is None:
             raise ProblemaHttp(Codigo.RECURSO_INDISPONIVEL, "`annotate=s3` não está disponível.")
         if booleano("fetch_pix_dynamic"):
             raise ProblemaHttp(
                 Codigo.RECURSO_INDISPONIVEL, "`fetch_pix_dynamic` não está disponível."
             )
         publish = booleano("publish")
-        if publish:
-            raise ProblemaHttp(Codigo.RECURSO_INDISPONIVEL, "`publish` não está disponível.")
+        if publish and publisher is None:
+            raise ProblemaHttp(Codigo.RECURSO_INDISPONIVEL, "`publish` não está configurado.")
         return kw, modo, publish
 
     async def executar(fn: Callable[..., Any], *args: Any, deadline_s: float) -> Any:
@@ -263,16 +319,31 @@ def create_app(
     # --- endpoints ---------------------------------------------------------------------
     @app.post("/v1/detect", response_model=DetectHttpResponse, dependencies=protegido)
     async def detect(request: Request) -> DetectHttpResponse:
-        data, campos = await ler_entrada(request)
-        kw, modo, _ = opcoes(campos)
-        saida = await executar(detectar_fn, data, kw, modo, deadline_s=kw["deadline_s"])
+        data, campos = await ler_entrada(request, permitir_s3=True)
+        kw, modo, publicar = opcoes(campos)
+        modo_worker = "inline" if modo == "s3" else modo
+        saida = await executar(detectar_fn, data, kw, modo_worker, deadline_s=kw["deadline_s"])
+        anotadas = saida["anotadas"]
+        if modo == "s3" and armazenamento is not None and anotadas:
+            anotadas = await _gravar_anotadas(armazenamento, saida["resultado"], anotadas)
         resposta_http = DetectHttpResponse.model_validate(
             {
                 **saida["resultado"],
                 "request_id": request.state.request_id,
-                "annotated": saida["anotadas"],
+                "annotated": anotadas,
             }
         )
+        if publicar and publisher is not None:
+            avisos = await asyncio.to_thread(
+                publicar_resultado,
+                publisher,
+                resposta_http,
+                request_id=request.state.request_id,
+            )
+            if avisos:
+                resposta_http = resposta_http.model_copy(
+                    update={"warnings": [*resposta_http.warnings, *avisos]}
+                )
         log.info("detect", request_id=request.state.request_id, **resumo_log(resposta_http))
         metricas.resultado(resposta_http)
         return resposta_http

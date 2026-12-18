@@ -1,42 +1,113 @@
 {% extends "base.html" %}
+{% block titulo %}Ler boleto, PIX ou DF-e | barcode-utils{% endblock %}
 {% block corpo %}
-<section aria-labelledby="h-upload">
-  <h1 id="h-upload">Ler boleto, PIX ou nota fiscal</h1>
-  <form id="form-upload" hx-post="/ui/detect" hx-target="#resultado" hx-swap="innerHTML"
-        hx-encoding="multipart/form-data" hx-indicator="#spinner">
-    <label id="dropzone" class="dropzone" for="arquivo">
-      <span>Arraste um arquivo aqui ou clique para escolher</span>
-      <small>PDF, JPEG, PNG, TIFF, WebP ou HEIC</small>
-      <input id="arquivo" type="file" name="file" required
+<section class="cartao-secao" aria-labelledby="h-upload">
+  <div class="cabecalho-secao">
+    <div>
+      <h1 id="h-upload">Ler boleto, PIX ou nota fiscal</h1>
+      <p class="subtitulo">Detecta, valida dígitos verificadores e extrai campos estruturados de imagens ou PDFs.</p>
+    </div>
+  </div>
+  <form id="form-upload"
+        class="form-upload"
+        hx-post="/ui/detect"
+        hx-target="#resultado"
+        hx-swap="innerHTML"
+        hx-encoding="multipart/form-data"
+        hx-indicator="#spinner"
+        hx-disabled-elt="find button[type='submit']"
+        data-max-bytes="{{ max_upload_bytes }}"
+        data-max-mb="{{ max_upload_mb }}">
+    <div id="dropzone" class="dropzone">
+      <label class="dropzone-rotulo" for="arquivo">
+        <span class="dropzone-icone" aria-hidden="true">
+          <svg class="icone"><use href="/ui/static/icons.svg#upload"></use></svg>
+        </span>
+        <span class="dropzone-titulo">Arraste um arquivo aqui ou clique para escolher</span>
+        <small class="dropzone-subtitulo">PDF, JPEG, PNG, TIFF, WebP ou HEIC · máximo {{ max_upload_mb }} MB</small>
+      </label>
+      <input id="arquivo"
+             class="dropzone-input"
+             type="file"
+             name="file"
+             required
              accept=".pdf,.jpg,.jpeg,.png,.tif,.tiff,.webp,.heic,application/pdf,image/*">
-      <output id="nome-arquivo"></output>
-    </label>
-    <fieldset>
-      <legend>Tipos esperados (opcional)</legend>
-      {% for valor, rotulo in kinds %}
-      <label class="inline"><input type="checkbox" name="kinds" value="{{ valor }}"> {{ rotulo }}</label>
-      {% endfor %}
-    </fieldset>
-    <label>Parar quando
-      <select name="stop_when">
-        <option value="all_kinds_found">todos os tipos forem achados</option>
-        <option value="first_valid">houver o primeiro válido</option>
-        <option value="exhaustive">tudo for varrido</option>
-      </select>
-    </label>
-    <button type="submit">Ler arquivo</button>
-    <span id="spinner" class="htmx-indicator" role="status">Lendo…</span>
+      <div id="arquivo-selecionado" class="arquivo-selecionado" hidden>
+        <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#file"></use></svg>
+        <output id="nome-arquivo" for="arquivo"></output>
+        <span id="tamanho-arquivo" class="arquivo-tamanho"></span>
+        <button type="button" id="limpar-arquivo" class="btn-sutil">Remover</button>
+      </div>
+      <p id="erro-arquivo-local" class="alerta-local" role="alert" hidden></p>
+    </div>
+
+    <div class="opcoes-leitura">
+      <fieldset class="grupo-chips">
+        <legend>Tipos esperados (opcional)</legend>
+        <div class="lista-chips">
+          {% for valor, rotulo in kinds %}
+          <label class="chip-opcao" for="kind-{{ valor }}">
+            <input id="kind-{{ valor }}" type="checkbox" name="kinds" value="{{ valor }}">
+            <span>{{ rotulo }}</span>
+          </label>
+          {% endfor %}
+        </div>
+      </fieldset>
+
+      <div class="barra-submissao">
+        <div class="campo-select">
+          <label for="stop-when">Parar quando</label>
+          <select id="stop-when" name="stop_when">
+            <option value="all_kinds_found">todos os tipos forem achados</option>
+            <option value="first_valid">houver o primeiro válido</option>
+            <option value="exhaustive">tudo for varrido</option>
+          </select>
+        </div>
+        <div class="acoes-upload">
+          <button type="submit" class="btn-primario">Ler arquivo</button>
+          <span id="spinner" class="htmx-indicator indicador-carregamento">
+            <span class="anel-progresso" aria-hidden="true"></span>
+            <span>Lendo arquivo…</span>
+          </span>
+        </div>
+      </div>
+    </div>
   </form>
-  <p class="nota">O arquivo não é guardado: só existe durante a leitura.</p>
-  <div id="resultado" aria-live="polite"></div>
+  <p class="nota-privacidade">
+    <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#shield"></use></svg>
+    <span>O arquivo não é guardado: só existe durante a leitura.</span>
+  </p>
+  <div id="resultado" class="zona-resultado" aria-live="polite"></div>
 </section>
 
-<section id="colar" aria-labelledby="h-colar">
-  <h2 id="h-colar">Colar e validar</h2>
-  <p>Cole uma linha digitável, copia-e-cola PIX ou chave de acesso.</p>
-  <textarea name="text" rows="3" spellcheck="false" autocomplete="off"
-            hx-post="/ui/validate" hx-trigger="keyup changed delay:300ms" hx-target="#validacao"
-            aria-label="Texto a validar"></textarea>
-  <div id="validacao" aria-live="polite"></div>
+<section id="colar" class="cartao-secao" aria-labelledby="h-colar">
+  <div class="cabecalho-secao">
+    <div>
+      <h2 id="h-colar">Colar e validar</h2>
+      <label for="texto-validar" class="subtitulo">Cole uma linha digitável, copia-e-cola PIX ou chave de acesso.</label>
+    </div>
+    <div class="barra-texto">
+      <span id="spinner-validacao" class="htmx-indicator indicador-mini">
+        <span class="anel-progresso" aria-hidden="true"></span>
+        <span>Validando…</span>
+      </span>
+      <button type="button" id="limpar-texto" class="btn-sutil" hidden>Limpar</button>
+    </div>
+  </div>
+  <textarea id="texto-validar"
+            class="campo-codigo"
+            name="text"
+            rows="3"
+            autocapitalize="none"
+            autocorrect="off"
+            spellcheck="false"
+            enterkeyhint="done"
+            hx-post="/ui/validate"
+            hx-trigger="keyup changed delay:300ms"
+            hx-target="#validacao"
+            hx-indicator="#spinner-validacao"
+            aria-label="Texto a validar"
+            placeholder="Cole aqui a linha digitável, código PIX (EMV) ou chave de 44 dígitos…"></textarea>
+  <div id="validacao" class="zona-validacao" aria-live="polite"></div>
 </section>
 {% endblock %}

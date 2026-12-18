@@ -1,32 +1,99 @@
+<div class="resumo-resultado">
+  <span class="resumo-item"><strong>{{ total_deteccoes }}</strong> código{{ 's' if total_deteccoes != 1 }}</span>
+  <span class="resumo-item resumo-ok"><strong>{{ total_validos }}</strong> válido{{ 's' if total_validos != 1 }}</span>
+  {% if total_invalidos %}
+  <span class="resumo-item resumo-ruim"><strong>{{ total_invalidos }}</strong> inválido{{ 's' if total_invalidos != 1 }}</span>
+  {% endif %}
+  <span class="resumo-item">{{ paginas }} página{{ 's' if paginas != 1 }}</span>
+</div>
+
 {% if hibrido %}
-<p class="banner">Boleto híbrido: este documento tem código de boleto e PIX.
-{% if inconsistente %}<strong>Os valores ou dados dos dois códigos não batem.</strong>{% endif %}</p>
+<p class="banner{% if inconsistente %} banner-alerta{% endif %}">
+  <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#warning"></use></svg>
+  <span>
+    Boleto híbrido: este documento tem código de boleto e PIX.
+    {% if inconsistente %}<strong>Os valores ou dados dos dois códigos não batem.</strong>{% endif %}
+  </span>
+</p>
 {% endif %}
-{% for w in warnings %}<p class="aviso"><code>{{ w.code }}</code> {{ w.message }}</p>{% endfor %}
+
+{% for w in warnings %}
+<p class="aviso">
+  <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#warning"></use></svg>
+  <span><code>{{ w.code }}</code> {{ w.message }}</span>
+</p>
+{% endfor %}
+
 <div class="resultado-grade">
   <div class="imagens">
     {% if anotadas %}
-    <div role="tablist" class="abas">
+    <div role="tablist" aria-label="Páginas anotadas" class="abas">
       {% for pagina, _ in anotadas %}
-      <button type="button" role="tab" data-aba="p{{ pagina }}" aria-selected="{{ 'true' if loop.first else 'false' }}">Página {{ pagina + 1 }}</button>
+      <button type="button"
+              role="tab"
+              id="tab-p{{ pagina }}"
+              data-aba="p{{ pagina }}"
+              aria-selected="{{ 'true' if loop.first else 'false' }}"
+              tabindex="{{ '0' if loop.first else '-1' }}">Página {{ pagina + 1 }}</button>
       {% endfor %}
     </div>
     {% for pagina, png in anotadas %}
-    <figure id="p{{ pagina }}" class="aba-painel" {% if not loop.first %}hidden{% endif %}>
-      <img alt="Página {{ pagina + 1 }} anotada" src="data:image/png;base64,{{ png }}">
-      <a download="pagina-{{ pagina + 1 }}.png" href="data:image/png;base64,{{ png }}">Baixar PNG</a>
-    </figure>
+    <div id="p{{ pagina }}"
+         role="tabpanel"
+         aria-labelledby="tab-p{{ pagina }}"
+         class="aba-painel"
+         {% if not loop.first %}hidden="until-found"{% endif %}>
+      <figure class="painel-imagem">
+        <img alt="Página {{ pagina + 1 }} anotada" src="data:image/png;base64,{{ png }}" decoding="async">
+        <figcaption class="rodape-imagem">
+          <span class="nota">Página {{ pagina + 1 }} de {{ paginas }}</span>
+          <button type="button"
+                  class="btn-secundario"
+                  data-baixar-png="p{{ pagina }}"
+                  data-arquivo="pagina-{{ pagina + 1 }}.png">
+            <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#download"></use></svg>
+            <span>Baixar PNG</span>
+          </button>
+        </figcaption>
+      </figure>
+    </div>
     {% endfor %}
     {% else %}
     <p class="vazio">Sem imagem anotada ({{ paginas }} página{{ 's' if paginas != 1 }}).</p>
     {% endif %}
   </div>
+
   <div class="cards">
     {% include "cards.html" %}
-    <details>
-      <summary>JSON bruto</summary>
-      <pre>{{ json_bruto }}</pre>
-    </details>
-    <a download="leitura-{{ sha }}.json" href="data:application/json;base64,{{ json_b64 }}">Baixar JSON</a>
+    <div class="rodape-dados">
+      <details class="bloco-json">
+        <summary>
+          <svg class="icone icone-chevron" aria-hidden="true"><use href="/ui/static/icons.svg#chevron"></use></svg>
+          <span>JSON bruto</span>
+        </summary>
+        <div class="conteudo-json">
+          <pre role="region" aria-label="JSON bruto" tabindex="0"><code id="json-bruto-{{ sha }}" class="language-json">{{ json_bruto }}</code></pre>
+        </div>
+      </details>
+      <div class="acoes-json">
+        <span class="copy-control">
+          <button type="button"
+                  class="btn-secundario copiar"
+                  data-copiar-alvo="json-bruto-{{ sha }}">
+            <svg class="icone icon-copy" aria-hidden="true"><use href="/ui/static/icons.svg#copy"></use></svg>
+            <svg class="icone icon-check" aria-hidden="true"><use href="/ui/static/icons.svg#check"></use></svg>
+            <span>Copiar JSON</span>
+          </button>
+          <span class="copy-tip" role="status"></span>
+        </span>
+        <button type="button"
+                class="btn-secundario"
+                data-baixar-json="json-bruto-{{ sha }}"
+                data-arquivo="leitura-{{ sha }}.json">
+          <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#download"></use></svg>
+          <span>Baixar JSON</span>
+        </button>
+      </div>
+    </div>
   </div>
 </div>

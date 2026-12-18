@@ -8,7 +8,7 @@ from pathlib import Path
 from barcode_utils.clock import Clock, resolve_clock
 from barcode_utils.config import DetectOptions
 from barcode_utils.correlate import correlacionar, deduplicar
-from barcode_utils.errors import InputError
+from barcode_utils.errors import InputError, PublishError
 from barcode_utils.models import Detection, DetectionResult, Issue
 from barcode_utils.pipeline import executar
 from barcode_utils.sources.image import abrir
@@ -58,11 +58,39 @@ def detect_bytes(
         timings_ms=timings,
         warnings=warnings,
     )
+    return _executar_callbacks(resultado, tuple(on_valid))
+
+
+def _executar_callbacks(
+    resultado: DetectionResult, callbacks: tuple[Callback, ...]
+) -> DetectionResult:
+    """Exceção em callback vira warning e nunca derruba a detecção (spec 06, AC-1 e AC-5).
+
+    O texto do warning traz só o tipo da exceção, pois a mensagem pode conter códigos (LGPD).
+    """
+    if not callbacks:
+        return resultado
+    avisos: list[Issue] = []
     for d in resultado.detections:
-        if d.valid:
-            for callback in on_valid:
+        if not d.valid:
+            continue
+        for callback in callbacks:
+            try:
                 callback(d, resultado)
-    return resultado
+            except Exception as e:
+                publish = isinstance(e, PublishError)
+                codigo = "publish_falhou" if publish else "callback_falhou"
+                causa = str(e) if publish else type(e).__name__
+                avisos.append(
+                    Issue(
+                        code=codigo,
+                        message=f"Falha na detecção {d.id}: {causa}",
+                        severity="warning",
+                    )
+                )
+    if not avisos:
+        return resultado
+    return resultado.model_copy(update={"warnings": [*resultado.warnings, *avisos]})
 
 
 def detect(

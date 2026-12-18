@@ -1,11 +1,37 @@
 {% extends "base.html" %}
+{% block titulo %}Sobre e limites | barcode-utils{% endblock %}
 {% block corpo %}
-<h1>Sobre e limites</h1>
-<p>barcode-utils versão <strong>{{ versao }}</strong>.</p>
-<table>
-  <tbody>
-  {% for nome, valor in limites.items() %}<tr><th scope="row">{{ nome }}</th><td>{{ valor }}</td></tr>{% endfor %}
-  </tbody>
-</table>
-<p>Privacidade: nenhum arquivo enviado é guardado; os resultados existem apenas na resposta.</p>
+<section class="cartao-secao" aria-labelledby="h-sobre">
+  <div class="cabecalho-secao">
+    <div>
+      <h1 id="h-sobre">Sobre e limites</h1>
+      <p class="subtitulo">barcode-utils versão <strong>{{ versao }}</strong> — detector e validador de boleto, PIX e DF-e.</p>
+    </div>
+  </div>
+
+  <div class="grade-sobre">
+    <div class="bloco-tabela">
+      <table class="tabela-limites">
+        <caption>Limites operacionais vigentes</caption>
+        <tbody>
+          {% for nome, valor in limites.items() %}
+          <tr>
+            <th scope="row">{{ nome }}</th>
+            <td>{{ valor }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <aside class="cartao-privacidade">
+      <div class="privacidade-titulo">
+        <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#shield"></use></svg>
+        <h2>Privacidade por padrão</h2>
+      </div>
+      <p>Nenhum arquivo enviado é persistido em disco ou banco de dados. Os bytes existem apenas durante a requisição e os resultados retornam exclusivamente nesta resposta.</p>
+      <a class="btn-secundario" href="/ui">Voltar para leitura</a>
+    </aside>
+  </div>
+</section>
 {% endblock %}

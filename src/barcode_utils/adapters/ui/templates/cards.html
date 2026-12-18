@@ -1,23 +1,62 @@
 {% for c in cards %}
 <article class="card {{ 'ok' if c.valido else 'ruim' }}">
-  <header>
-    <span class="badge">{{ c.rotulo }}</span>
-    <span class="estado">{{ 'válido' if c.valido else 'inválido' }}</span>
-    {% if c.paginas %}<small>pág. {{ c.paginas | join(', ') }} · {{ c.fonte }}</small>{% endif %}
+  <header class="card-cabecalho">
+    <div class="card-titulo">
+      <span class="badge">{{ c.rotulo }}</span>
+      <span class="estado">
+        {% if c.valido %}
+        <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#check"></use></svg>
+        <span>válido</span>
+        {% else %}
+        <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#alert"></use></svg>
+        <span>inválido</span>
+        {% endif %}
+      </span>
+    </div>
+    {% if c.destaque %}
+    <span class="card-destaque">{{ c.destaque }}</span>
+    {% endif %}
+    {% if c.paginas %}
+    <small class="card-meta">pág. {{ c.paginas | join(', ') }} · {{ c.fonte }}</small>
+    {% endif %}
   </header>
-  <dl>
-    {% for nome, valor in c.campos %}
-    <dt>{{ nome }}</dt><dd>{{ valor }}</dd>
+
+  {% if c.campos %}
+  <dl class="card-campos">
+    {% for campo in c.campos %}
+    <div class="campo-linha">
+      <dt>{{ campo.rotulo }}</dt>
+      <dd{% if campo.mono %} class="mono"{% endif %}>{{ campo.valor }}</dd>
+    </div>
     {% endfor %}
   </dl>
+  {% endif %}
+
   {% if c.issues %}
   <ul class="issues">
-    {% for i in c.issues %}<li class="{{ i.severity }}"><code>{{ i.code }}</code> {{ i.message }}</li>{% endfor %}
+    {% for i in c.issues %}
+    <li class="{{ i.severity }}">
+      <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#{{ 'alert' if i.severity == 'error' else 'warning' }}"></use></svg>
+      <span><code>{{ i.code }}</code> {{ i.message }}</span>
+    </li>
+    {% endfor %}
   </ul>
   {% endif %}
-  {% for rotulo, texto in c.copiar %}
-  <button type="button" class="copiar" data-copiar="{{ texto }}">{{ rotulo }}</button>
-  {% endfor %}
+
+  {% if c.copiar %}
+  <footer class="card-acoes">
+    {% for rotulo, texto in c.copiar %}
+    <span class="copy-control">
+      <button type="button" class="btn-secundario copiar" data-copiar="{{ texto }}">
+        <svg class="icone icon-copy" aria-hidden="true"><use href="/ui/static/icons.svg#copy"></use></svg>
+        <svg class="icone icon-check" aria-hidden="true"><use href="/ui/static/icons.svg#check"></use></svg>
+        <span>{{ rotulo }}</span>
+      </button>
+      <span class="copy-tip" role="status"></span>
+    </span>
+    {% endfor %}
+  </footer>
+  {% endif %}
 </article>
 {% else %}
 <p class="vazio">Nenhum código reconhecido.</p>

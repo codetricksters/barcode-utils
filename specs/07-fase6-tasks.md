@@ -12,7 +12,7 @@ Uma task por vez, na ordem. Marque `[x]` só depois de rodar a verificação e e
 
 ## Testes
 - [x] T5. `tests/api/test_ui.py` (httpx): parciais, upload inválido, limite, escape de HTML, UI desligada por padrão.
-- [ ] T6. Teste manual em navegador (drag-and-drop, abas, copiar, spinner). **Não executado por mim:** o Chrome DevTools MCP não achou o Chrome no WSL.
+- [ ] T6. Teste manual em navegador (drag-and-drop, abas, copiar, spinner). **Parcial (2026-12-17, Chrome DevTools MCP, `BD_UI_ENABLED=true`):** upload pelo seletor, spinner com botão desabilitado, resultado (cards de DF-e, PIX e boleto, imagem anotada, boleto híbrido), "Copiado" ao copiar, "Validando…" no campo Colar e validar, PDF de 2 páginas (só a página 2 tem código, então só há uma aba). Único erro no console: 404 de `/favicon.ico`. **Não exercido:** arrastar e soltar, mais de uma aba, tema claro, tela estreita.
 
 ## Documentação
 - [x] T7. Decisões em `specs/README.md`.

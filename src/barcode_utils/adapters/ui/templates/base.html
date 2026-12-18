@@ -2,21 +2,47 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script nonce="{{ csp_nonce }}">try{var t=localStorage.getItem("color-scheme");if(t==="light"||t==="dark")document.querySelector('meta[name="color-scheme"]').content=t;}catch(e){}</script>
+  <meta name="htmx-config" content='{"includeIndicatorStyles":false,"selfRequestsOnly":true,"allowEval":false,"allowScriptTags":false,"responseHandling":[{"code":"204","swap":false},{"code":".*","swap":true}]}'>
   <title>{% block titulo %}barcode-utils{% endblock %}</title>
-  <link rel="stylesheet" href="/ui/static/app.css">
-  <script src="/ui/static/htmx.min.js" defer></script>
-  <script src="/ui/static/app.js" defer></script>
+  <link rel="stylesheet" href="/ui/static/app.css?v={{ versao_ativos }}">
+  <script src="/ui/static/htmx.min.js?v={{ versao_ativos }}" defer></script>
+  <script src="/ui/static/app.js?v={{ versao_ativos }}" defer></script>
 </head>
 <body>
-  <header>
-    <strong>barcode-utils</strong>
-    <nav>
-      <a href="/ui">Ler arquivo</a>
-      <a href="/ui#colar">Colar e validar</a>
-      <a href="/ui/sobre">Sobre e limites</a>
-    </nav>
+  <a href="#conteudo-principal" class="skip-link visually-hidden">Pular para o conteúdo principal</a>
+  <header class="cabecalho-site">
+    <div class="cabecalho-miolo">
+      <a class="marca" href="/ui">
+        <svg class="icone icone-marca" aria-hidden="true"><use href="/ui/static/icons.svg#barcode"></use></svg>
+        <span class="marca-nome">barcode-utils</span>
+        <span class="versao-tag">v{{ versao }}</span>
+      </a>
+      <nav aria-label="Navegação principal" class="nav-principal">
+        <a href="/ui"{% if pagina_ativa == 'inicio' %} aria-current="page"{% endif %}>Ler arquivo</a>
+        <a href="/ui#colar">Colar e validar</a>
+        <a href="/ui/sobre"{% if pagina_ativa == 'sobre' %} aria-current="page"{% endif %}>Sobre e limites</a>
+      </nav>
+      <button type="button" id="alternar-tema" class="btn-tema">
+        <span class="tema-para-escuro">
+          <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#moon"></use></svg>
+          <span class="visually-hidden">Alternar para tema escuro</span>
+        </span>
+        <span class="tema-para-claro">
+          <svg class="icone" aria-hidden="true"><use href="/ui/static/icons.svg#sun"></use></svg>
+          <span class="visually-hidden">Alternar para tema claro</span>
+        </span>
+      </button>
+    </div>
   </header>
-  <main>{% block corpo %}{% endblock %}</main>
+  <main id="conteudo-principal" class="conteudo" tabindex="-1">{% block corpo %}{% endblock %}</main>
+  <footer class="rodape-site">
+    <div class="rodape-miolo">
+      <span>Processamento em memória, sem retenção de arquivos.</span>
+      <a href="/ui/sobre">Versão {{ versao }} · Limites operacionais</a>
+    </div>
+  </footer>
 </body>
 </html>

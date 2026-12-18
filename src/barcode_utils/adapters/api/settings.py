@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     queue_max: int = Field(16, ge=0)
     retry_after_s: int = Field(2, ge=1)
     redis_url: SecretStr | None = None
-    events_stream: str = "barcode-utils:events"
+    events_stream: str = "barcode.detections"  # spec 00 (seção 6) e spec 06, AC-3
     s3_bucket: str | None = None
     s3_input_prefix: str = "input/"
     s3_output_prefix: str = "output/"

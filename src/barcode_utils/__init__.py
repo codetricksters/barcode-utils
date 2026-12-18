@@ -5,6 +5,7 @@ Fase 2: detecção em imagem (`detect`, `detect_bytes`) e `annotate`.
 Qualquer símbolo fora de `__all__` é interno (specs/00-transversal.md, seção 6).
 """
 
+from barcode_utils.actions.events import EventPublisher
 from barcode_utils.api import parse, validate_text
 from barcode_utils.clock import Clock, FixedClock, SystemClock
 from barcode_utils.config import DetectOptions
@@ -15,6 +16,7 @@ from barcode_utils.errors import (
     InputError,
     LimitExceeded,
     ParseError,
+    PublishError,
 )
 from barcode_utils.models import (
     BoletoArrecadacao,
@@ -23,6 +25,7 @@ from barcode_utils.models import (
     ChaveTipo,
     Correlation,
     Detection,
+    DetectionEvent,
     DetectionResult,
     DfeQr,
     Issue,
@@ -53,8 +56,10 @@ __all__ = [
     "DecodeTimeout",
     "DetectOptions",
     "Detection",
+    "DetectionEvent",
     "DetectionResult",
     "DfeQr",
+    "EventPublisher",
     "FixedClock",
     "InputError",
     "Issue",
@@ -67,6 +72,7 @@ __all__ = [
     "Parser",
     "PixCobranca",
     "PixPayload",
+    "PublishError",
     "Segmento",
     "Source",
     "Symbology",

@@ -23,3 +23,7 @@ class DecodeTimeout(BarcodeUtilsError):
 
 class ParseError(BarcodeUtilsError):
     """Falha inesperada ao interpretar um código."""
+
+
+class PublishError(BarcodeUtilsError):
+    """Falha ao publicar um evento (spec 06, AC-5). Vira warning no resultado, nunca erro."""
