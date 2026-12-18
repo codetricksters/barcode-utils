@@ -138,6 +138,9 @@ def test_cabecalhos_seguranca_cache_e_sem_duplicacao_base64() -> None:
         assert css.status_code == 200
         assert "public" in css.headers["cache-control"]
         assert css.headers["x-content-type-options"] == "nosniff"
+        # Regressão: sem largura explícita o <input> de arquivo estoura o cartão a 360 px.
+        bloco = css.text.split(".dropzone-input {", 1)[1].split("}", 1)[0]
+        assert "inline-size: 100%" in bloco
 
         det = await c.post("/ui/detect", **arquivo(jpeg()))
         assert det.status_code == 200

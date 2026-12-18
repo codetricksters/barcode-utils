@@ -532,6 +532,7 @@
   .dropzone-input {
     font: inherit;
     font-size: 0.875rem;
+    inline-size: 100%;
     max-inline-size: 100%;
     color: var(--text-secondary);
   }
