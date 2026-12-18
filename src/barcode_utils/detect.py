@@ -9,8 +9,9 @@ from barcode_utils.clock import Clock, resolve_clock
 from barcode_utils.config import DetectOptions
 from barcode_utils.correlate import correlacionar, deduplicar
 from barcode_utils.errors import InputError, PublishError
-from barcode_utils.models import Detection, DetectionResult, Issue
+from barcode_utils.models import Detection, DetectionResult, Issue, PixPayload
 from barcode_utils.pipeline import executar
+from barcode_utils.pix_dinamico import PixFetchError, consultar_cobranca, exigir_extra
 from barcode_utils.sources.image import abrir
 from barcode_utils.sources.sniff import exigir_tipo
 
@@ -32,6 +33,8 @@ def detect_bytes(
     """
     t0 = time.monotonic()
     opcoes = options or DetectOptions()
+    if opcoes.fetch_pix_dynamic:
+        exigir_extra()
     relogio = resolve_clock(clock)
     tipo = exigir_tipo(data)
     divergente = media_type is not None and media_type.split(";")[0].strip().lower() != tipo
@@ -49,6 +52,9 @@ def detect_bytes(
             )
         )
     deteccoes = deduplicar(execucao.deteccoes)
+    if opcoes.fetch_pix_dynamic:
+        deteccoes, avisos_pix = _consultar_pix(deteccoes, opcoes)
+        warnings.extend(avisos_pix)
     resultado = DetectionResult(
         file_sha256=hashlib.sha256(data).hexdigest(),
         media_type=tipo,
@@ -59,6 +65,36 @@ def detect_bytes(
         warnings=warnings,
     )
     return _executar_callbacks(resultado, tuple(on_valid))
+
+
+def _consultar_pix(
+    deteccoes: list[Detection], opcoes: DetectOptions
+) -> tuple[list[Detection], list[Issue]]:
+    """Preenche `PixPayload.fetched` nos PIX dinâmicos válidos (spec 09, X-2).
+
+    Falha vira warning com o código estável do erro; a URL nunca vai para a mensagem (LGPD).
+    """
+    saida: list[Detection] = []
+    avisos: list[Issue] = []
+    for d in deteccoes:
+        pix = d.data
+        if not (d.valid and isinstance(pix, PixPayload) and pix.url and pix.fetched is None):
+            saida.append(d)
+            continue
+        try:
+            cobranca = consultar_cobranca(pix.url, allow_domains=opcoes.pix_fetch_allow_domains)
+        except PixFetchError as e:
+            avisos.append(
+                Issue(
+                    code="pix_fetch_falhou",
+                    message=f"Consulta do PIX dinâmico falhou na detecção {d.id}: {e.code}",
+                    severity="warning",
+                )
+            )
+            saida.append(d)
+            continue
+        saida.append(d.model_copy(update={"data": pix.model_copy(update={"fetched": cobranca})}))
+    return saida, avisos
 
 
 def _executar_callbacks(

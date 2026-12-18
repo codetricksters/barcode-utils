@@ -73,7 +73,15 @@ files = ["src"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["pypdfium2", "pypdfium2.*", "boto3", "boto3.*", "botocore", "botocore.*"]
+module = [
+    "pypdfium2",
+    "pypdfium2.*",
+    "boto3",
+    "boto3.*",
+    "botocore",
+    "botocore.*",
+    "publicsuffix2",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

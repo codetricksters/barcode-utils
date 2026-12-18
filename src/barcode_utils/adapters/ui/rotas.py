@@ -100,6 +100,14 @@ _ROTULOS_CAMPOS: dict[str, str] = {
     "tp_amb": "Ambiente",
 }
 
+# Campos da consulta ao PSP (PIX dinâmico, spec 09 seção 1), na ordem de exibição.
+_CAMPOS_PSP: tuple[tuple[str, str], ...] = (
+    ("valor_original", "Valor original (PSP)"),
+    ("valor_final", "Valor final (PSP)"),
+    ("vencimento", "Vencimento (PSP)"),
+    ("status", "Status (PSP)"),
+)
+
 _CAMPOS_MONO = frozenset(
     {
         "banco_codigo",
@@ -234,6 +242,19 @@ def _card(d: Detection) -> dict[str, Any]:
         for nome in _CAMPOS.get(kind, ())
         if dados.get(nome) not in (None, "")
     ]
+    cobranca = dados.get("fetched") or {}
+    for nome, rotulo in _CAMPOS_PSP:
+        if cobranca.get(nome) not in (None, ""):
+            campos.append(
+                {
+                    "chave": f"fetched_{nome}",
+                    "rotulo": rotulo,
+                    "valor": _formatar_campo(
+                        "valor" if nome.startswith("valor") else nome, cobranca[nome]
+                    ),
+                    "mono": False,
+                }
+            )
     copiar: list[tuple[str, str]] = []
     if "linha_digitavel" in dados:
         copiar.append(("Copiar linha digitável", dados["linha_digitavel"]))
@@ -349,6 +370,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
             {
                 "pagina_ativa": "inicio",
                 "kinds": kinds_disponiveis,
+                "pix_fetch_enabled": s.pix_fetch_enabled,
                 "max_upload_mb": s.max_upload_mb,
                 "max_upload_bytes": s.max_upload_mb * 1024 * 1024,
             },
@@ -361,7 +383,7 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
             "Páginas": s.max_pages,
             "Pixels": f"{s.max_pixels:,}".replace(",", "."),
             "Prazo de leitura": f"{s.deadline_s:g} s",
-            "Consulta de PIX dinâmico": "desligada",
+            "Consulta de PIX dinâmico": "ligada (opt-in)" if s.pix_fetch_enabled else "desligada",
         }
         return render(request, "sobre.html", {"pagina_ativa": "sobre", "limites": limites})
 
@@ -370,6 +392,10 @@ def registrar_ui(app: FastAPI, ctx: Contexto) -> None:
         try:
             data, campos = await ctx.ler_entrada(request)
             campos = {**campos, "annotate": "inline"}
+            # Checkbox HTML envia "on"; só vale com o recurso habilitado (U-6).
+            marcado = campos.pop("fetch_pix_dynamic", None) == "on"
+            if marcado and s.pix_fetch_enabled:
+                campos["fetch_pix_dynamic"] = "true"
             kw, modo, _ = ctx.opcoes(campos)
             saida = await ctx.executar(ctx.detectar_fn, data, kw, modo, deadline_s=kw["deadline_s"])
         except ProblemaHttp as p:

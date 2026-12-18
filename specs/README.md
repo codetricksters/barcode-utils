@@ -47,6 +47,7 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | SDK cliente | Extra `[client]` do mesmo pacote |
 | Buckets S3 | Um bucket, prefixos `golden/`, `input/`, `output/`; a role do serviço nunca acessa `golden/` |
 | Cache PIX dinâmico | TTL 60 s |
+| UI e PIX dinâmico | Checkbox desmarcado por padrão, visível só com `BD_PIX_FETCH_ENABLED=true` (U-6) |
 | SQS | Standard + DLQ |
 | TTL de `output/` | 30 dias |
 | Domínio corporativo (Entra) | `<dominio-corporativo>` (identidade); host público da UI e da API: `<host-publico>`; sem certificado novo (usa `<certificado-wildcard>`) |

@@ -13,6 +13,7 @@ from barcode_utils.generate import (
     gerar_chave,
     gerar_pix,
 )
+from tests.api import helpers
 from tests.api.test_api import arquivo, jpeg, rodar
 
 
@@ -160,3 +161,26 @@ def test_texto_do_usuario_e_escapado() -> None:
         assert "<script>" not in r.text
 
     ui(t)
+
+
+def test_checkbox_do_psp_so_aparece_habilitado_e_vem_desmarcado() -> None:
+    async def desligado(c: httpx.AsyncClient) -> None:
+        assert "fetch_pix_dynamic" not in (await c.get("/ui")).text
+
+    ui(desligado)
+
+    async def ligado(c: httpx.AsyncClient) -> None:
+        html = (await c.get("/ui")).text
+        assert 'name="fetch_pix_dynamic"' in html
+        assert "checked" not in html.split('name="fetch_pix_dynamic"')[1].split(">")[0]
+        marcado = await c.post("/ui/detect", data={"fetch_pix_dynamic": "on"}, **arquivo(jpeg()))
+        assert "fetch=True" in marcado.text
+        assert "fetch=False" in (await c.post("/ui/detect", **arquivo(jpeg()))).text
+
+    ui(ligado, detectar_fn=helpers.eco_opcoes, pix_fetch_enabled=True)
+
+    async def ignorado(c: httpx.AsyncClient) -> None:
+        r = await c.post("/ui/detect", data={"fetch_pix_dynamic": "on"}, **arquivo(jpeg()))
+        assert r.status_code == 200 and "fetch=True" not in r.text
+
+    ui(ignorado, detectar_fn=helpers.eco_opcoes)

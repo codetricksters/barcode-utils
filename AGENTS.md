@@ -15,7 +15,7 @@ Guia para agentes de IA (Claude Code, Copilot, Cursor, Codex). `CLAUDE.md` e `.g
 ```
 src/barcode_utils/
   __init__.py (API pública)  api.py (parse, validate_text)  models.py  errors.py  clock.py
-  config.py  generate.py  synthetic.py  bench.py  detect.py  pipeline.py  correlate.py
+  config.py  pix_dinamico.py  generate.py  synthetic.py  bench.py  detect.py  pipeline.py  correlate.py
   parsers/ (dv, registry, builtin, boleto/, pix/, dfe/)  sources/ (sniff, image)
   decoders/ (zxing, preprocess)  render/ (annotate)  actions/ (events, redis_streams)
   adapters/ (cli.py; batch.py; s3.py; api/ com app, executor, worker, settings, problemas, observabilidade; ui/ na fase 6)
@@ -46,6 +46,7 @@ uv run bd detect img.jpg --annotate-to out/    # saída 0 se houver detecção v
 docker compose up -d valkey               # Redis de dev; BD_TEST_REDIS_URL=redis://localhost:6379/0 liga os testes reais
 uv run bd detect img.jpg --publish --redis-url redis://localhost:6379/0  # publica em barcode.detections
 uv run bd batch pasta/ --out r.jsonl --workers 4 --resume  # lote; SRC pode ser s3://bucket/prefixo
+BD_PIX_FETCH_ENABLED=true  # liga a consulta ao PSP (PIX dinâmico) na API e na UI; precisa do extra [pix]
 uv run bd bench --sinteticos 48 --sinteticos-pdf 50  # recall por documento; falha se < 90%
 uv run ruff check . && uv run ruff format --check .
 uv run uvicorn barcode_utils.adapters.api.app:create_app --factory  # API (BD_API_KEYS=...)

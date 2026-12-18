@@ -7,7 +7,7 @@ Uma task por vez, na ordem. Marque `[x]` só depois de rodar a verificação e e
 ## Implementação
 - [x] T1. UI em `adapters/ui/` (Jinja + HTMX 2.0.4 vendorizado): upload com drag-and-drop, resultado com abas por página, cards, banner híbrido, JSON bruto e downloads, colar e validar, sobre e limites (U-1 a U-5, U-8).
 - [x] T2. `BD_UI_ENABLED` (padrão `false`): a UI não tem auth própria e só deve ser ligada atrás do ALB com Cognito.
-- [ ] T3. PIX dinâmico na UI com opt-in explícito (U-6): depende da fase 8.
+- [x] T3. PIX dinâmico na UI com opt-in explícito (U-6): checkbox desmarcado, visível só com `BD_PIX_FETCH_ENABLED=true` (spec 10, T5).
 - [ ] T4. Cognito + Entra ID no Terraform e redirecionamento do não autenticado (U-7): só no deploy, **após confirmação**.
 
 ## Testes

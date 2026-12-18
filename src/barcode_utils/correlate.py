@@ -61,8 +61,11 @@ def correlacionar(deteccoes: list[Detection]) -> list[Correlation]:
                 continue
             issues: list[Issue] = []
             consistente: bool | None = None
-            if boleto.data.valor is not None and pix.data.valor is not None:
-                consistente = boleto.data.valor == pix.data.valor
+            valor_pix = pix.data.valor
+            if valor_pix is None and pix.data.fetched is not None:
+                valor_pix = pix.data.fetched.valor_original  # X-5: valor vindo do PSP
+            if boleto.data.valor is not None and valor_pix is not None:
+                consistente = boleto.data.valor == valor_pix
                 if not consistente:
                     issues.append(
                         Issue(

@@ -21,3 +21,5 @@ class DetectOptions(BaseModel):
     deadline_s: float = 10.0
     escalate: bool = True  # False: só a leitura inicial (specs 03 e 04)
     fetch_pix_dynamic: bool = False
+    # Só vale com `fetch_pix_dynamic`; vazio = qualquer domínio público (spec 09, X-3).
+    pix_fetch_allow_domains: tuple[str, ...] = ()

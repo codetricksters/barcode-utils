@@ -21,3 +21,12 @@ def morre(data: bytes, opcoes: dict[str, Any], modo: str) -> dict[str, Any]:
 
 def _vazio() -> dict[str, Any]:
     return {"file_sha256": "0" * 64, "media_type": "image/jpeg", "pages": 1, "detections": []}
+
+
+def eco_opcoes(data: bytes, opcoes: dict[str, Any], modo: str) -> dict[str, Any]:
+    """Devolve as opções de pesquisa recebidas dentro de um aviso, para o teste inspecionar."""
+    fetch = opcoes.get("fetch_pix_dynamic", False)
+    eco = f"fetch={fetch} dominios={opcoes.get('pix_fetch_allow_domains', ())}"
+    resultado = _vazio()
+    resultado["warnings"] = [{"code": "eco", "message": eco, "severity": "warning"}]
+    return {"resultado": resultado, "anotadas": None}

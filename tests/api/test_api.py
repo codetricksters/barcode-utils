@@ -193,7 +193,7 @@ def test_400_opcoes_invalidas() -> None:
 
 def test_400_recursos_indisponiveis_ate_as_fases_seguintes() -> None:
     async def t(c: httpx.AsyncClient) -> None:
-        for dados in ({"annotate": "s3"}, {"publish": "true"}, {"fetch_pix_dynamic": "true"}):
+        for dados in ({"annotate": "s3"}, {"publish": "true"}):
             r = await c.post("/v1/detect", headers=H, data=dados, **arquivo(jpeg()))
             problema(r, 400, "recurso_indisponivel")
         r = await c.post("/v1/detect", headers=H, json={"s3_uri": "s3://b/k.pdf"})
@@ -280,3 +280,29 @@ def test_413_corpo_chunked_sem_content_length() -> None:
         problema(r, 413, "limite_excedido")
 
     rodar(t, max_upload_mb=1)
+
+
+def test_fetch_pix_dynamic_exige_habilitacao_e_repassa_dominios() -> None:
+    async def desligado(c: httpx.AsyncClient) -> None:
+        r = await c.post(
+            "/v1/detect", headers=H, data={"fetch_pix_dynamic": "true"}, **arquivo(jpeg())
+        )
+        problema(r, 400, "recurso_indisponivel")
+
+    rodar(desligado)
+
+    async def ligado(c: httpx.AsyncClient) -> None:
+        r = await c.post(
+            "/v1/detect", headers=H, data={"fetch_pix_dynamic": "true"}, **arquivo(jpeg())
+        )
+        assert r.status_code == 200
+        assert "fetch=True dominios=('psp.example.com',)" in r.text
+        r = await c.post("/v1/detect", headers=H, **arquivo(jpeg()))
+        assert "fetch=False" in r.text
+
+    rodar(
+        ligado,
+        detectar_fn=helpers.eco_opcoes,
+        pix_fetch_enabled=True,
+        pix_fetch_allow_domains=["psp.example.com"],
+    )

@@ -278,9 +278,12 @@ def create_app(
         if modo == "s3" and armazenamento is None:
             raise ProblemaHttp(Codigo.RECURSO_INDISPONIVEL, "`annotate=s3` não está disponível.")
         if booleano("fetch_pix_dynamic"):
-            raise ProblemaHttp(
-                Codigo.RECURSO_INDISPONIVEL, "`fetch_pix_dynamic` não está disponível."
-            )
+            if not s.pix_fetch_enabled:
+                raise ProblemaHttp(
+                    Codigo.RECURSO_INDISPONIVEL, "`fetch_pix_dynamic` não está habilitado."
+                )
+            kw["fetch_pix_dynamic"] = True
+            kw["pix_fetch_allow_domains"] = tuple(s.pix_fetch_allow_domains)
         publish = booleano("publish")
         if publish and publisher is None:
             raise ProblemaHttp(Codigo.RECURSO_INDISPONIVEL, "`publish` não está configurado.")

@@ -60,3 +60,22 @@ def test_pix_estatico_gera_issue() -> None:
     assert any(
         i.code == "pix_estatico_em_boleto_hibrido" for i in correlacionar([boleto, pix])[0].issues
     )
+
+
+def test_hibrido_usa_valor_original_consultado_no_psp() -> None:
+    from barcode_utils.models import PixCobranca
+
+    boleto = _boleto(1)
+    pix = parse(gerar_pix(tipo="dinamico", seed=1), Symbology.QR_CODE, clock=CLOCK)
+    assert pix.data.valor is None  # type: ignore[union-attr]
+    assert correlacionar([boleto, pix])[0].consistent is None
+
+    def com(valor: Decimal):  # type: ignore[no-untyped-def]
+        cobranca = PixCobranca(valor_original=valor)
+        dados = pix.data.model_copy(update={"fetched": cobranca})  # type: ignore[union-attr]
+        return pix.model_copy(update={"data": dados})
+
+    assert correlacionar([boleto, com(boleto.data.valor)])[0].consistent is True  # type: ignore[union-attr]
+    c = correlacionar([boleto, com(Decimal("0.01"))])[0]
+    assert c.consistent is False
+    assert c.issues[0].code == "valores_divergentes"

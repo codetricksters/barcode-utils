@@ -54,6 +54,14 @@
         </div>
       </fieldset>
 
+      {% if pix_fetch_enabled %}
+      <label class="chip-opcao" for="fetch-pix">
+        <input id="fetch-pix" type="checkbox" name="fetch_pix_dynamic" value="on">
+        <span>Consultar o PSP (PIX dinâmico)</span>
+      </label>
+      <p class="ajuda">A consulta contacta o provedor do PIX e pode contar como acesso à cobrança.</p>
+      {% endif %}
+
       <div class="barra-submissao">
         <div class="campo-select">
           <label for="stop-when">Parar quando</label>

@@ -1460,3 +1460,10 @@
     text-decoration: none;
   }
 }
+
+@layer components {
+  .ajuda {
+    font-size: 0.875rem;
+    color: var(--text-secondary);
+  }
+}
