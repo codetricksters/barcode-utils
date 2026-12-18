@@ -74,3 +74,4 @@ Typecheck e testes não têm "build" separado; o empacotamento usa `uv_build` (`
 - **Imagem padrão sem `apt`:** só wheels manylinux (RNF-5).
 - Ações destrutivas ou na AWS (apply, deletes, force push) exigem confirmação explícita do mantenedor.
 - Commits em português, no estilo `tipo(escopo): resumo`.
+- **Push direto na `main`:** permitido, sem PR, quando a solicitação partir do proprietário do repositório. Presume-se que quem pede é o proprietário se a conta autenticada no `gh` tiver acesso suficiente (`gh api repos/codetricksters/barcode-utils -q .permissions.admin` devolve `true`). O ruleset `proteger-main` tem a role Admin na lista de bypass, então o push passa mesmo sem PR e sem o check `qualidade`. Isso não dispensa a verificação padrão (ruff, mypy, pytest) antes do push, e force push, apagar branch ou reescrever histórico continuam exigindo confirmação explícita (regra acima).
