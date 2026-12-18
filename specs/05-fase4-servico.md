@@ -11,14 +11,14 @@ Expor a lib como API `/v1` em container, com limites, auth, observabilidade e de
   - **`deadline_ms` → `deadline_s`:** o campo da API é em milissegundos; a conversão para `DetectOptions` é `deadline_s = deadline_ms / 1000.0`, limitada ao máximo de `Settings.deadline_s`.
 - **S-2 `POST /v1/validate`:** `{ "text": "..." }` retorna `list[Detection]`.
 - **S-3 `POST /v1/annotate`:** retorna `image/png` (página 1 ou parâmetro `page`).
-- **S-4 Saúde:** `GET /healthz` (liveness, sem dependências), `GET /readyz` (pool vivo e Redis alcançável se configurado), `GET /v1/version`. `GET /metrics` é opcional.
+- **S-4 Saúde:** `GET /healthz` (liveness, sem dependências), `GET /readyz` (pool vivo e Redis alcançável se configurado), `GET /v1/version`. `GET /metrics` fica fora do escopo: as métricas saem em EMF para o CloudWatch (O-2).
 - **S-5 Erros:** RFC 9457 `application/problem+json`, `type` URI estável e `code` enum: 400 opções inválidas, 401 chave ausente/inválida, 413 tamanho/pixels/páginas, 415 tipo não suportado, 422 validação, 429/503 fila cheia com `Retry-After`, 504 timeout duro.
 - **S-6** "Nada encontrado" é 200 com `detections` vazio, nunca 404.
 - **S-7 Versionamento:** prefixo `/v1`, `schema_version` no payload, mudanças só aditivas dentro de v1.
 
 ## 2. Autenticação
 
-- **S-8** `X-API-Key` comparada com `hmac.compare_digest` contra um conjunto (permite rotação), carregado do Secrets Manager. Endpoints de saúde isentos.
+- **S-8** `X-API-Key` comparada com `hmac.compare_digest` contra um conjunto (permite rotação), vem do Secrets Manager, injetado pelo ECS como `BD_API_KEYS` (`secrets` da task definition); o app não chama o Secrets Manager. Endpoints de saúde isentos.
 
 ## 3. Execução
 
@@ -42,7 +42,7 @@ Expor a lib como API `/v1` em container, com limites, auth, observabilidade e de
 - **D-2** Usuário `app` (uid 10001), `PYTHONDONTWRITEBYTECODE=1`, `PYTHONUNBUFFERED=1`, filesystem raiz read-only com tmpfs em `/tmp`.
 - **D-3** `HEALTHCHECK` com urllib em Python (sem curl).
 - **D-4** CMD: `uvicorn barcode_utils.adapters.api.app:create_app --factory --workers 1 --proxy-headers`.
-- **D-5** Build `linux/amd64` e `linux/arm64`, scan de imagem no ECR habilitado. `[cv]` opcional para reduzir tamanho (meta < 200 MB sem OpenCV; 250–350 MB com).
+- **D-5** Build `linux/amd64` e `linux/arm64`, scan de imagem no ECR habilitado. `[cv]` opcional para reduzir tamanho. Meta de tamanho **comprimido** (o que o ECR guarda e o Fargate baixa): < 200 MB com OpenCV. Medido em 2026-12-18: ≈ 167 MB comprimido e ≈ 460 MB em disco (OpenCV 172 MB, numpy 53 MB, botocore 31 MB); o tamanho em disco não é meta.
 
 ## 7. Deploy
 

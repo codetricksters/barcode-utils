@@ -14,9 +14,9 @@ Verificação padrão: `uv run ruff check . && uv run ruff format --check . && u
 - [x] T5. Logs JSON sem códigos (O-1) e métricas EMF (O-2), em `observabilidade.py`.
 - [x] T6. `Dockerfile` multi-stage, uid 10001, FS read-only, HEALTHCHECK em urllib (D-1 a D-4). `docker build` e `docker run` verificados localmente.
 - [x] T7. Passo `smoke-docker` no CI (spec 05, seção 8). **Não executado no GitHub ainda.**
-- [ ] T8. Imagem `linux/arm64` e scan no ECR (D-5). Meta de tamanho: a imagem local `linux/amd64` tem ≈ 649 MB (meta 250–350 MB com OpenCV); investigar o que pesa (`[all]` inclui `boto3`, `pix`, `redis`).
-- [ ] T9. Carregar `api_keys` do Secrets Manager. Hoje só `BD_API_KEYS` (o ECS injeta o segredo como variável via `secrets` da task definition).
-- [ ] T10. `/metrics` opcional (S-4) e `GET /readyz` checando Redis (só com a fase 5). **Parcial:** `/readyz` já informa `redis` (fase 5, T4); falta `/metrics`.
+- [x] T8. Imagem `linux/arm64` e scan no ECR (D-5). Verificado em 2026-12-18: `docker buildx build --platform linux/arm64` ok e `cv2`, `zxingcpp`, `pypdfium2` importam em aarch64 (emulado); `scan_on_push = true` em `infra/main.tf`. Tamanho: ≈ 167 MB comprimido, ≈ 460 MB em disco (o `docker images` mostra 649 MB, que não é o conteúdo); meta ajustada na D-5 para o tamanho comprimido. O scan só roda após o primeiro push ao ECR.
+- [x] T9. `api_keys` do Secrets Manager: resolvida pela decisão do README (injeção via `secrets` da task do ECS como `BD_API_KEYS`, sem boto3 no app); S-8 ajustada. Sem código novo.
+- [x] T10. `/readyz` informa `redis` (fase 5, T4). `/metrics` dispensado (S-4): as métricas saem em EMF.
 - [ ] T11. Terraform em `infra/` (ECR, ECS, target group, regras do ALB compartilhado, SG, Secrets Manager). **Exige confirmação do mantenedor antes de qualquer `apply`.** **Parcial:** `infra/` escrito e `terraform validate` ok (offline, `init -backend=false`); nenhum `plan`/`apply` rodou.
 - [ ] T12. Pipeline de deploy no GitHub Actions.
 

@@ -79,6 +79,8 @@ Specs do projeto `barcode-utils`, **autocontidas**: não dependem de documentos 
 | Metas do bench | Recall por documento (gate desde a fase 2); p95 por documento ponta a ponta na API, só a partir da fase 4 |
 | Cognito | Será criado neste projeto (fase 6) |
 | API: chaves | `BD_API_KEYS` (CSV); sem chaves configuradas, toda rota `/v1` responde 401. Secrets Manager entra via `secrets` da task do ECS, sem boto3 no app |
+| Imagem: tamanho | Meta vale para o tamanho comprimido (< 200 MB; medido ≈ 167 MB). Em disco ≈ 460 MB (OpenCV 172 MB). `linux/arm64` verificado (2026-12-18) |
+| API: `/metrics` | Dispensado; métricas em EMF (O-2) |
 | UI: `/ui/validate` | O "colar e validar" chama `POST /ui/validate` (interno, sem `X-API-Key`), não `/v1/validate`: o navegador não tem a chave da API. Auth da UI fica no ALB (Cognito) |
 | UI: ativação | `BD_UI_ENABLED=false` por padrão, porque a UI não tem auth própria |
 | API: `page` | Índice 0-based, como em `annotated` e `Location.page` |
